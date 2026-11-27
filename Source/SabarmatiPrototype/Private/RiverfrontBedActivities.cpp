@@ -82,7 +82,7 @@ void ARiverfrontPlayerController::BedInteract()
         }
         else PillowDodge();
     }
-    else if (HomeScene == EHomeScene::Romance && RomanceBeat != ERomanceBeat::Fade) OpenRomanceChoice();
+    else if (HomeScene == EHomeScene::Romance) OpenRomanceChoice();
     else if (HomeScene == EHomeScene::CouplePhoto && !bPhotoRequested) OpenPhotoPoses();
 }
 
@@ -103,6 +103,7 @@ void ARiverfrontPlayerController::BeginRomance()
 {
     RomanceBeat = ERomanceBeat::Close;
     bRomanceRecorded = false;
+    EmbraceAtKissStart = 0.f;
     Notice(FString(ScenePartner->PartnerName()) + TEXT(" · Come sit with me."));
     UpdateRomance(0.);
     if (auto* Camera = HomeSceneCamera.Get())
@@ -117,51 +118,60 @@ void ARiverfrontPlayerController::OpenRomanceChoice()
 {
     if (IsShowingMenu() || !ScenePartner.IsValid()) return;
     TArray<FRiverfrontLifeChoice> Choices;
-    const bool bAfter = RomanceBeat == ERomanceBeat::After;
+    const bool bHolding = RomanceBeat == ERomanceBeat::Embrace;
     const bool bFirst = !bRomanceRecorded;
     Choices.Add({TEXT("BedKiss"), bFirst ? TEXT("Lean in for a kiss") : TEXT("Kiss again"),
         FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRomance,false)});
-    if (!bFirst && !bAfter)
-        Choices.Add({TEXT("BedPrivate"), TEXT("Spend an intimate moment together"),
+    if (!bFirst && !bHolding)
+        Choices.Add({TEXT("BedEmbrace"), TEXT("Hold each other"),
             FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRomance,true)});
     if (!bFirst)
         Choices.Add({TEXT("BedLinger"), TEXT("Stay here together"), FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive)});
     Choices.Add({TEXT("BedLeave"),TEXT("Get up"),FSimpleDelegate::CreateUObject(this,&ThisClass::EndBedVisit)});
     const FString Line = bFirst ? TEXT("Come sit with me. Can I kiss you?") :
-        bAfter ? TEXT("Stay a little longer?") : TEXT("I’d love a little more time with you.");
+        bHolding ? TEXT("Stay a little longer?") : TEXT("I’d love a little more time with you.");
     ShowLifeOverlay(MakeRiverfrontChoiceMenu(ScenePartner->PartnerName(),Line,Choices,
         FSimpleDelegate::CreateUObject(this,&ThisClass::EndBedVisit)));
 }
 
-void ARiverfrontPlayerController::ChooseRomance(bool bPrivate)
+void ARiverfrontPlayerController::ChooseRomance(bool bEmbrace)
 {
     ResumeDrive();
     if (HomeScene != EHomeScene::Romance) return;
-    BedBeatStart = GetWorld()->GetTimeSeconds();
-    RomanceBeat = bPrivate ? ERomanceBeat::Fade : ERomanceBeat::LeanIn;
-    if (bPrivate && PlayerCameraManager)
-        PlayerCameraManager->StartCameraFade(0,1,1.15f,FLinearColor::Black,false,true);
+    const double Now = GetWorld()->GetTimeSeconds();
+    EmbraceAtKissStart = RomanceBeat == ERomanceBeat::Embrace ? FMath::SmoothStep(0.,2.2,Now-BedBeatStart) : 0.f;
+    BedBeatStart = Now;
+    RomanceBeat = bEmbrace ? ERomanceBeat::Embrace : ERomanceBeat::LeanIn;
+    if (bEmbrace) Notice(FString(ScenePartner->PartnerName()) + TEXT(" · Come closer."));
 }
 
 void ARiverfrontPlayerController::UpdateRomance(double Age)
 {
     const bool bKiss = RomanceBeat == ERomanceBeat::LeanIn;
-    const bool bAfter = RomanceBeat == ERomanceBeat::After;
-    const double Lean = bKiss ? FMath::SmoothStep(0.,1.35,Age)*(1.-FMath::SmoothStep(2.1,3.35,Age))
-        : bAfter ? .30 : .05;
-    const double Breathing = .55*FMath::Sin(Age*1.42);
+    const bool bHolding = RomanceBeat == ERomanceBeat::Embrace;
+    const float Hold = bHolding ? FMath::SmoothStep(0.,2.2,Age)
+        : bKiss ? EmbraceAtKissStart * (1.-FMath::SmoothStep(0.,1.35,Age)) : 0.;
+    const double Lean = bKiss ? FMath::SmoothStep(0.,1.35,Age)*(1.-FMath::SmoothStep(2.1,3.35,Age)) : .05;
+    const double Closeness = FMath::Lerp(Lean,.70,double(Hold));
     for (int32 Index=0; Index<2; ++Index)
     {
         const bool bSecond = Index == 1;
         auto* Person = bSecond ? static_cast<ARiverfrontCharacter*>(ScenePartner.Get()) : SceneWalker.Get();
         const double Toward = bSecond ? -1. : 1.;
+        const double Breathing = .55*FMath::Sin(Age*1.42 + Index*.6);
         const FVector Lap(25,-16,19), OtherLap(25,16,19);
-        // Keep the inside hands at different heights as the pair turns toward each other.
         const FVector Reach = bSecond ? FVector(33,-16,29) : FVector(33,16,52);
-        const double Hand = FMath::Clamp(Lean*1.35 + (bAfter ? .45 : .1),0.,1.);
+        const double Hand = FMath::Clamp(Closeness*1.35 + .1,0.,1.);
         Person->PoseBedActivity(bSecond ? FMath::Lerp(Lap,Reach,Hand) : Lap,
             bSecond ? OtherLap : FMath::Lerp(OtherLap,Reach,Hand),
-            FRotator(-Lean*18.+Breathing,Toward*Lean*10.,Toward*Lean*16.),Toward*(25.+Lean*12.));
+            FRotator(-Closeness*18.+Breathing,Toward*(Closeness*10.+Hold*9.),Toward*(Closeness*16.+Hold*(bSecond ? 9. : 1.))),
+            Toward*(25.+Lean*12.-Hold*(bSecond ? 33. : 21.)));
+    }
+    if (Hold > 0.f)
+    {
+        SceneWalker->RestArmOnShoulder(true,*ScenePartner.Get(),Hold);
+        const float Answer = bHolding ? FMath::SmoothStep(.55,2.65,Age) : Hold;
+        ScenePartner->RestArmOnShoulder(false,*SceneWalker.Get(),Answer);
     }
     if (bKiss && Age>=3.5)
     {
@@ -169,12 +179,5 @@ void ARiverfrontPlayerController::UpdateRomance(double Age)
         if (!bRomanceRecorded)
             bRomanceRecorded = RecordPartnerActivity(TEXT("Shared a quiet kiss at Flat 2B"));
         OpenRomanceChoice();
-    }
-    if (RomanceBeat == ERomanceBeat::Fade && Age>=2.9)
-    {
-        RomanceBeat = ERomanceBeat::After;
-        BedBeatStart = GetWorld()->GetTimeSeconds();
-        if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1,0,1.4f,FLinearColor::Black,false);
-        Notice(FString(ScenePartner->PartnerName()) + TEXT(" · I like having this time with you."));
     }
 }

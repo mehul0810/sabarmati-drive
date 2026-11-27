@@ -55,6 +55,7 @@ public:
     bool IsSeatedInPlace() const { return bSharedSeated; }
     void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw);
     FVector BedBone(FName Bone) const;
+    void RestArmOnShoulder(bool bRight, const ARiverfrontCharacter& Other, float Weight);
     void LookAsideWhileSeated(float Yaw);
     bool LieOnBed(const FVector& Pillow);
     void LeaveBed();

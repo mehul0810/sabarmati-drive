@@ -85,6 +85,22 @@ void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& R
     ChangingMesh->RefreshFollowerComponents();
 }
 
+void ARiverfrontCharacter::RestArmOnShoulder(bool bRight, const ARiverfrontCharacter& Other, float Weight)
+{
+    if (!bSharedSeated || !Other.bSharedSeated || Weight <= 0.f) return;
+    const FName Shoulder = bRight ? TEXT("Shoulderr") : TEXT("Shoulderl");
+    const FName Elbow = bRight ? TEXT("Elbowr") : TEXT("Elbowl");
+    const FName Wrist = bRight ? TEXT("Handr") : TEXT("Handl");
+    // Reach around the near shoulder and let the elbow open out as the partner leans in.
+    const FVector Contact = Other.BedBone(bRight ? TEXT("Shoulderl") : TEXT("Shoulderr"))
+        + Other.SeatFacing.RotateVector(FVector(-5., 0., bRight ? 4. : -3.));
+    const FVector Hand = FMath::Lerp(BedBone(Wrist), Contact, Weight);
+    const FVector Pole = BedBone(Shoulder) + SeatFacing.RotateVector(FVector(19.,bRight ? 48. : -48.,8.));
+    ReachSeated(Shoulder,Elbow,Wrist,Hand,Pole);
+    ChangingMesh->RefreshBoneTransforms();
+    ChangingMesh->RefreshFollowerComponents();
+}
+
 void ARiverfrontCharacter::LeaveSeatedPose()
 {
     if (!bSharedSeated) return;

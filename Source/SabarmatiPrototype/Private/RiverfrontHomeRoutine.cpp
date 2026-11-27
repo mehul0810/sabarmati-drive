@@ -165,7 +165,6 @@ void ARiverfrontPlayerController::EndHomeScene()
     if (HomeScene == EHomeScene::None) return;
     for (auto& Pillow : Pillows)
         if (Pillow.IsValid()) { Pillow->DestroyComponent(); Pillow.Reset(); }
-    if (HomeScene == EHomeScene::Romance && PlayerCameraManager) PlayerCameraManager->StopCameraFade();
     if (!DraftPhoto.IsEmpty())
     {
         if (FScreenshotRequest::IsScreenshotRequested() && FScreenshotRequest::GetFilename() == DraftPhoto)

@@ -2140,12 +2140,15 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
 
 void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
 {
-    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Kiss, Night, Finish, Sleep };
+    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
     struct FCheck
     {
         EVisit Step=EVisit::Title;
         double Start=FPlatformTime::Seconds();
-        bool bPillowShot=false, bKissShot=false, bTrialShot=false;
+        bool bPillowShot=false, bKissShot=false, bTrialShot=false, bHugShot=false, bChanging=false, bSelected=false, bTaken=false;
+        int32 Garment=0;
+        double ChangeAt=0.;
+        TArray<FName> Layers;
         int32 Shared=0;
         int64 StartMinute=0;
         double StartWorldTime=0.;
@@ -2199,6 +2202,14 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                 if (!Profile || Profile->PhoneWallpaper.IsEmpty() || IFileManager::Get().FileSize(*(AlbumDirectory()/Profile->PhoneWallpaper))<1000
                     || !Bed() || !Click(TEXT("BedAlbum")) || !FindMorningControl(Overlay,TEXT("BedSetWallpaper")))
                     return Fail(TEXT("saved album and wallpaper after relaunch"));
+                if (FParse::Param(FCommandLine::Get(),TEXT("BedReviewLayers")))
+                {
+                    const auto* Look=RiverfrontLife::PartnerAppearance(*Profile);
+                    if (Look->EquippedOutfit!=TEXT("tee-ecru") || Look->EquippedBottom!=RiverfrontLife::Underwear
+                        || !Look->EquippedInnerBottom.IsNone() || !Look->EquippedInnerTop.IsNone() ||
+                        !Look->EquippedSocks.IsNone() || !Look->EquippedShoes.IsNone() || Partner->GetWardrobeOutfit()!=Look->EquippedOutfit)
+                        return Fail(TEXT("relaunch restored individual partner layers"));
+                }
                 UE_LOG(LogTemp,Display,TEXT("Grand City bedside album passed after relaunch: %s"),*Profile->PhoneWallpaper);
                 FPlatformMisc::RequestExitWithStatus(false,0); return false;
             }
@@ -2268,12 +2279,24 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                 Shot(TEXT("quiet-kiss.png")); Check->bKissShot=true;
             }
             if (!IsShowingMenu()) return true;
-            if (!Click(TEXT("BedPrivate"))) return Fail(TEXT("mutual private moment"));
+            if (!Click(TEXT("BedEmbrace"))) return Fail(TEXT("accept embrace"));
             Check->Step=EVisit::Night; break;
         case EVisit::Night:
-            if (RomanceBeat!=ERomanceBeat::After || GetWorld()->GetTimeSeconds()-BedBeatStart<1.5) return true;
+            if (RomanceBeat!=ERomanceBeat::Embrace || !PlayerCameraManager || GetViewTarget()!=HomeSceneCamera.Get()
+                || (PlayerCameraManager->bEnableFading && PlayerCameraManager->FadeAmount>.01f))
+                return Fail(TEXT("continuous visible embrace"));
+            if (GetWorld()->GetTimeSeconds()-BedBeatStart<3.1) return true;
+            if (!Check->bHugShot)
+            {
+                const double A=FVector::Distance(Walker->BedBone(TEXT("Handr")),Partner->BedBone(TEXT("Shoulderl")));
+                const double B=FVector::Distance(Partner->BedBone(TEXT("Handl")),Walker->BedBone(TEXT("Shoulderr")));
+                UE_LOG(LogTemp,Display,TEXT("Grand City embrace wrist-to-shoulder: %.1f cm, %.1f cm"),A,B);
+                if (A>18. || B>18.) return Fail(TEXT("paired shoulder contact"));
+                Shot(TEXT("evening-embrace.png")); Check->bHugShot=true; return true;
+            }
+            if (FScreenshotRequest::IsScreenshotRequested()) return true;
             Interact();
-            if (!Click(TEXT("BedLinger"))) return Fail(TEXT("stay together after fade"));
+            if (!Click(TEXT("BedLinger"))) return Fail(TEXT("stay together in view"));
             TogglePauseMenu();
             Check->Step=EVisit::Finish; break;
         case EVisit::Finish:
@@ -2286,7 +2309,102 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             Check->Step=EVisit::Sleep; break;
         case EVisit::Sleep:
             if (bWaking) return true;
-            UE_LOG(LogTemp,Display,TEXT("Grand City bedside review passed: partner=%s rounds=%d dodged=%d photo retained, retake, album, wallpaper, invitation, kiss, private fade, rest and return to control."),Partner->PartnerName(),PillowRound,PillowDodges);
+            if (FParse::Param(FCommandLine::Get(),TEXT("BedReviewLayers")))
+            {
+                Check->Step=EVisit::Clothes;
+                return true;
+            }
+            UE_LOG(LogTemp,Display,TEXT("Grand City bedside review passed: partner=%s rounds=%d dodged=%d photo retained, retake, album, wallpaper, kiss, visible embrace and return to control."),Partner->PartnerName(),PillowRound,PillowDodges);
+            FPlatformMisc::RequestExitWithStatus(false,0); return false;
+        case EVisit::Clothes:
+        {
+            const auto At=FRiverfrontFirstMorningWorld::HomePoint;
+            if (!Walker->TeleportTo(At(83,498,95),FRotator::ZeroRotator)
+                || !Partner->TeleportTo(At(110,576,95),FRotator::ZeroRotator)) return Fail(TEXT("wardrobe marks"));
+            SetControlRotation(FRotator(-7,(Partner->GetActorLocation()-Walker->GetActorLocation()).Rotation().Yaw,0));
+            if (UpdateInteractionPrompt().Subject!=Partner->PartnerName()) return Fail(TEXT("partner interaction"));
+            Interact();
+            if (!Click(TEXT("PartnerWardrobe"))) return Fail(TEXT("open assisted wardrobe"));
+            Check->Step=EVisit::SelectCovered; break;
+        }
+        case EVisit::SelectCovered:
+            if (!Click(TEXT("LifeItem.boxer-briefs"))) return Fail(TEXT("select covered briefs in partner list"));
+            Check->Step=EVisit::CheckCovered; break;
+        case EVisit::CheckCovered:
+        {
+            const auto Button=FindMorningControl(Overlay,TEXT("LifeDress"));
+            if (!Button || Button->IsEnabled()) return Fail(TEXT("covered partner layer is selectable for removal"));
+            Shot(TEXT("assisted-wardrobe.png"));
+            Check->Layers={Partner->GetWardrobeOutfit(),Partner->GetWardrobeBottom(),RiverfrontLife::StreetShoes,
+                RiverfrontLife::CottonSocks,RiverfrontLife::Briefs};
+            if (Partner->GetAvatarGender()==ERiverfrontGender::Female) Check->Layers.Add(RiverfrontLife::SportsBra);
+            Check->Step=EVisit::Change; break;
+        }
+        case EVisit::Change:
+        {
+            const bool bRemove=Check->Garment<Check->Layers.Num();
+            const FName Id=bRemove ? Check->Layers[Check->Garment] : FName(TEXT("tee-ecru"));
+            if (!Check->bChanging)
+            {
+                if (!Check->bSelected)
+                {
+                    if (!Click(FName(*(TEXT("LifeItem.")+Id.ToString())))) return Fail(TEXT("select partner layer"));
+                    Check->bSelected=true; return true;
+                }
+                if (!Click(TEXT("LifeDress"))) return Fail(TEXT("use selected garment action"));
+                if (!bRemove && !Check->bTaken)
+                {
+                    if (!Walker->HasHeldWardrobeProp(Id)) return Fail(TEXT("take a clean garment in helper’s hand"));
+                    Check->bTaken=true; return true;
+                }
+                Check->bChanging=true;
+                Check->ChangeAt=FPlatformTime::Seconds();
+                return true;
+            }
+            if (FPlatformTime::Seconds()-Check->ChangeAt<3.5) return true;
+            const auto* Saved=RiverfrontLife::Load(ProfileSlot);
+            const auto* Item=RiverfrontLife::FindItem(Id);
+            if (!Saved || !Item || !Saved->PartnerLayers.Contains(Item->Slot) || !Saved->PartnerHeldItem.IsNone()
+                || Saved->PartnerLayers.FindRef(Item->Slot)!=(bRemove ? Item->Slot==ERiverfrontWearSlot::Top ? RiverfrontLife::BaseLayer :
+                    Item->Slot==ERiverfrontWearSlot::Bottom ? RiverfrontLife::Underwear : NAME_None : Id)
+                || Saved->EquippedOutfit!=Walker->GetWardrobeOutfit() || Saved->EquippedBottom!=Walker->GetWardrobeBottom())
+                return Fail(TEXT("independent partner wardrobe save"));
+            ++Check->Garment;
+            Check->bChanging=false;
+            Check->bSelected=false;
+            if (bRemove && Check->Garment==Check->Layers.Num())
+            {
+                bool bFoundation=false;
+                TInlineComponentArray<USkeletalMeshComponent*> Parts(Partner.Get());
+                for (auto* Part : Parts)
+                {
+                    const int32 Skin=Part->GetMaterialIndex(TEXT("bare_lower_skin")), Brief=Part->GetMaterialIndex(TEXT("underwear_knit"));
+                    if (Part->IsVisible() && Skin!=INDEX_NONE && Brief!=INDEX_NONE)
+                        bFoundation|=Part->IsMaterialSectionShown(Skin,0) && !Part->IsMaterialSectionShown(Brief,0);
+                }
+                if (!bFoundation || Partner->GetWardrobeOutfit()!=RiverfrontLife::BaseLayer) return Fail(TEXT("empty layers on rendered partner"));
+            }
+            if (bRemove) break;
+            if (!Click(TEXT("LifeClose")) || Partner->GetWardrobeOutfit()!=Id || IsMoveInputIgnored() || IsShowingMenu())
+                return Fail(TEXT("close assisted wardrobe"));
+            const FVector Fitting=FRiverfrontFirstMorningWorld::FittingRoomPoint();
+            if (!Walker->TeleportTo(Fitting,FRotator(0,90,0)) || !Partner->TeleportTo(Fitting+FVector(105,18,0),FRotator(0,-90,0)))
+                return Fail(TEXT("fitting room marks"));
+            SetControlRotation(FRotator(-7,(FRiverfrontFirstMorningWorld::ShopMirrorCentre()-Fitting).Rotation().Yaw,0));
+            UpdateInteractionPrompt();
+            Interact();
+            Check->Step=EVisit::Shop; break;
+        }
+        case EVisit::Shop:
+            if (!Click(TEXT("LifePartnerCollection"))) return Fail(TEXT("fitting room partner collection"));
+            Check->Step=EVisit::Shelf; break;
+        case EVisit::Shelf:
+            if (!Click(TEXT("ShopPartnerWardrobe"))) return Fail(TEXT("assisted fitting room entrance"));
+            Check->Step=EVisit::Back; break;
+        case EVisit::Back:
+            if (!Click(TEXT("LifeItem.tee-ecru")) || !Click(TEXT("LifeClose")) || IsShowingMenu() || IsMoveInputIgnored())
+                return Fail(TEXT("leave fitting room with chosen clothes"));
+            UE_LOG(LogTemp,Display,TEXT("Grand City bedside review passed: partner=%s. Tested on-screen embrace and all %d worn garments through partner wardrobe, including re-dressing and the Sutra fitting room."),Partner->PartnerName(),Check->Layers.Num());
             FPlatformMisc::RequestExitWithStatus(false,0); return false;
         }
         return true;

@@ -164,10 +164,11 @@ private:
     void BeginRomance();
     void UpdateRomance(double Age);
     void OpenRomanceChoice();
-    void ChooseRomance(bool bPrivate);
-    enum class ERomanceBeat : uint8 { LeanIn, Close, Fade, After };
+    void ChooseRomance(bool bEmbrace);
+    enum class ERomanceBeat : uint8 { LeanIn, Close, Embrace };
     ERomanceBeat RomanceBeat = ERomanceBeat::LeanIn;
     bool bRomanceRecorded = false;
+    float EmbraceAtKissStart = 0.f;
     void SetUpPhone();
     void OpenPhotoPoses();
     void SetAlbumWallpaper(FString Photo);
