@@ -1311,7 +1311,7 @@ FText ARiverfrontPlayerController::AdvanceLifeHourLabel() const
 
 void ARiverfrontPlayerController::TogglePauseMenu()
 {
-    if (HomeScene == EHomeScene::BedRest) { RiseFromBed(); return; }
+    if (HomeScene == EHomeScene::BedRest || HomeScene==EHomeScene::Romance) { RiseFromBed(); return; }
     if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
     if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
     if (Screen == EScreen::Playing && !bShowering && !bPartnerChanging)

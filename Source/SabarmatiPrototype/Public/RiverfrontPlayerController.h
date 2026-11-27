@@ -154,6 +154,9 @@ private:
     float RestProgress = 0.f;
     float RestApproachTime = 0.f;
     bool bReachedFarAisle = false;
+    bool bBedInvitation = false;
+    float EveningBlend = 0.f;
+    double ReleaseGestureAge = 0.;
     bool bLeftBed = false, bRestTogether = false, bSleepAfterRest = false;
     void StartBedRest(bool Left, bool Sleep);
     void UpdateBedRest(float DeltaSeconds);

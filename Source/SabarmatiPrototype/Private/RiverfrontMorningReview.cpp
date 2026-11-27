@@ -2292,7 +2292,7 @@ void ARiverfrontPlayerController::RunPostureReview(const FString& Folder)
 
 void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
 {
-    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
+    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Answer, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
     struct FCheck
     {
         EVisit Step=EVisit::Title;
@@ -2421,20 +2421,29 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             Check->Step=EVisit::Invite; break;
         }
         case EVisit::Invite:
-            if (!Bed() || !Click(TEXT("BedRomance")) || !Click(TEXT("BedLeave")) || HomeScene!=EHomeScene::None ||
-                IsMoveInputIgnored() || !Bed() || !Click(TEXT("BedRomance")) || !Click(TEXT("BedKiss")))
-                return Fail(TEXT("decline, invite again and kiss"));
+            if (!Bed() || !Click(TEXT("BedRomance"))) return Fail(TEXT("approach for invitation"));
+            TogglePauseMenu();
+            if (HomeScene!=EHomeScene::None || IsMoveInputIgnored() || !Bed() || !Click(TEXT("BedRomance")))
+                return Fail(TEXT("decline and invite again"));
+            Check->Step=EVisit::Answer; break;
+        case EVisit::Answer:
+            SetControlRotation(FRotator(-10,89,0));
+            if (!IsShowingMenu()) return true;
+            if (!Click(TEXT("BedKiss"))) return Fail(TEXT("respond to invitation"));
             Check->Step=EVisit::Kiss; break;
         case EVisit::Kiss:
-            if (RomanceBeat==ERomanceBeat::LeanIn && GetWorld()->GetTimeSeconds()-BedBeatStart>1.55 && !Check->bKissShot)
+            if (RomanceBeat==ERomanceBeat::LeanIn && GetWorld()->GetTimeSeconds()-BedBeatStart>1.85 && !Check->bKissShot)
             {
+                UE_LOG(LogTemp,Display,TEXT("Evening contact check: outer lip separation %.1f cm; head joints %.1f cm"),
+                    FVector::Distance(Walker->LipPoint(),Partner->LipPoint()),
+                    FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head"))));
                 Shot(TEXT("quiet-kiss.png")); Check->bKissShot=true;
             }
             if (!IsShowingMenu()) return true;
             if (!Click(TEXT("BedEmbrace"))) return Fail(TEXT("accept embrace"));
             Check->Step=EVisit::Night; break;
         case EVisit::Night:
-            if (RomanceBeat!=ERomanceBeat::Embrace || !PlayerCameraManager || GetViewTarget()!=HomeSceneCamera.Get()
+            if (RomanceBeat!=ERomanceBeat::Embrace || !PlayerCameraManager || GetViewTarget()!=Walker
                 || (PlayerCameraManager->bEnableFading && PlayerCameraManager->FadeAmount>.01f))
                 return Fail(TEXT("continuous visible embrace"));
             if (GetWorld()->GetTimeSeconds()-BedBeatStart<3.1) return true;
@@ -2452,12 +2461,14 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             TogglePauseMenu();
             Check->Step=EVisit::Finish; break;
         case EVisit::Finish:
+            if (HomeScene==EHomeScene::Romance && RestPhase==ERestPhase::Rise) return true;
             if (!Walker || !District || HomeScene!=EHomeScene::None || Walker->IsSeatedInPlace() || Partner->IsSeatedInPlace()
                 || IsMoveInputIgnored() || FMath::Abs((District->GetClock().Minute-Check->StartMinute)
                     -(GetWorld()->GetTimeSeconds()-Check->StartWorldTime)*RiverfrontCalendar::GameMinutesPerSecond)>3.
                 || RiverfrontLife::Load(ProfileSlot)->SharedPartnerActivities!=Check->Shared+3)
                 return Fail(TEXT("end scenes, clock and relationship persistence"));
-            if (!Bed() || !Click(TEXT("BedSleep")) || HomeScene!=EHomeScene::BedRest) return Fail(TEXT("original sleep choice"));
+            SetControlRotation(FRotator(-12,90,0)); UpdateInteractionPrompt(); Interact();
+            if (!Click(TEXT("BedSleep")) || HomeScene!=EHomeScene::BedRest) return Fail(TEXT("original sleep choice"));
             Check->Step=EVisit::Sleep; break;
         case EVisit::Sleep:
             if (HomeScene==EHomeScene::BedRest) return true;

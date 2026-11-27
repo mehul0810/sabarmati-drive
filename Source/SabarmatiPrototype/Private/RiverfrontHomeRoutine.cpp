@@ -122,11 +122,6 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         FirstYaw = -79.; SecondYaw = -101.;
         Eye = At(-216,365,143); Focus = At(-219,486,117);
         break;
-    case EHomeScene::Romance:
-        First = At(-246,485,58); Second = At(-188,485,58);
-        FirstYaw = -47.; SecondYaw = -133.;
-        Eye = At(-187,336,143); Focus = At(-216,482,120);
-        break;
     default:
         return false;
     }
@@ -173,7 +168,7 @@ void ARiverfrontPlayerController::EndHomeScene()
         DraftPhoto.Reset();
     }
     bPhotoRequested = false;
-    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest;
+    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest && HomeScene != EHomeScene::Romance;
     HomeScene = EHomeScene::None;
     GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (auto* Walker = SceneWalker.Get()) Walker->LeaveSeatedPose();

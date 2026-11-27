@@ -49,17 +49,24 @@ void ARiverfrontPlayerController::StartBedSleep()
 void ARiverfrontPlayerController::ChooseBedScene(EHomeScene Scene)
 {
     ResumeDrive();
+    if (Scene==EHomeScene::Romance)
+    {
+        StartBedRest(true,false);
+        if (HomeScene==EHomeScene::BedRest && bRestTogether) bBedInvitation=true;
+        else if (HomeScene==EHomeScene::BedRest) RiseFromBed();
+        return;
+    }
     if (!CanRestAtBed() || !StartHomeScene(Scene)) return;
     BedBeatStart = GetWorld()->GetTimeSeconds();
     if (Scene == EHomeScene::PillowFight) BeginPillowFight();
     if (Scene == EHomeScene::CouplePhoto) { SetUpPhone(); OpenPhotoPoses(); }
-    if (Scene == EHomeScene::Romance) BeginRomance();
 }
 
 void ARiverfrontPlayerController::EndBedVisit()
 {
     if (IsShowingMenu()) ResumeDrive();
-    EndHomeScene();
+    if (HomeScene==EHomeScene::Romance) RiseFromBed();
+    else EndHomeScene();
 }
 
 FString ARiverfrontPlayerController::BedPrompt() const
@@ -92,7 +99,7 @@ void ARiverfrontPlayerController::BedInteract()
 
 void ARiverfrontPlayerController::UpdateBedActivity()
 {
-    if (HomeScene == EHomeScene::BedRest) { UpdateBedRest(GetWorld()->GetDeltaSeconds()); return; }
+    if (HomeScene == EHomeScene::BedRest || HomeScene==EHomeScene::Romance) { UpdateBedRest(GetWorld()->GetDeltaSeconds()); return; }
     if (!SceneWalker.IsValid() || !ScenePartner.IsValid() || GetPawn() != SceneWalker.Get())
     {
         EndHomeScene();
@@ -100,7 +107,6 @@ void ARiverfrontPlayerController::UpdateBedActivity()
     }
     const double Now = GetWorld()->GetTimeSeconds();
     if (HomeScene == EHomeScene::PillowFight) UpdatePillowFight(Now);
-    else if (HomeScene == EHomeScene::Romance) UpdateRomance(Now-BedBeatStart);
     else if (HomeScene == EHomeScene::CouplePhoto) UpdatePhoto(Now-BedBeatStart);
 }
 
@@ -110,28 +116,22 @@ void ARiverfrontPlayerController::BeginRomance()
     bRomanceRecorded = false;
     EmbraceAtKissStart = 0.f;
     Notice(FString(ScenePartner->PartnerName()) + TEXT(" · Come sit with me."));
-    UpdateRomance(0.);
-    if (auto* Camera = HomeSceneCamera.Get())
-    {
-        SetViewTarget(Camera);
-        if (PlayerCameraManager) PlayerCameraManager->UpdateCamera(0.f);
-    }
-    OpenRomanceChoice();
+    BedBeatStart=GetWorld()->GetTimeSeconds();
+    EveningBlend=0.f;
 }
 
 void ARiverfrontPlayerController::OpenRomanceChoice()
 {
-    if (IsShowingMenu() || !ScenePartner.IsValid()) return;
+    if (IsShowingMenu() || !ScenePartner.IsValid() || RestPhase!=ERestPhase::Seated) return;
     TArray<FRiverfrontLifeChoice> Choices;
     const bool bHolding = RomanceBeat == ERomanceBeat::Embrace;
     const bool bFirst = !bRomanceRecorded;
     Choices.Add({TEXT("BedKiss"), bFirst ? TEXT("Lean in for a kiss") : TEXT("Kiss again"),
         FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRomance,false)});
-    if (!bFirst && !bHolding)
+    if (!bHolding)
         Choices.Add({TEXT("BedEmbrace"), TEXT("Hold each other"),
             FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRomance,true)});
-    if (!bFirst)
-        Choices.Add({TEXT("BedLinger"), TEXT("Stay here together"), FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive)});
+    Choices.Add({TEXT("BedLinger"), TEXT("Stay here together"), FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive)});
     Choices.Add({TEXT("BedLeave"),TEXT("Get up"),FSimpleDelegate::CreateUObject(this,&ThisClass::EndBedVisit)});
     const FString Line = bFirst ? TEXT("Come sit with me. Can I kiss you?") :
         bHolding ? TEXT("Stay a little longer?") : TEXT("I’d love a little more time with you.");
@@ -154,31 +154,44 @@ void ARiverfrontPlayerController::UpdateRomance(double Age)
 {
     const bool bKiss = RomanceBeat == ERomanceBeat::LeanIn;
     const bool bHolding = RomanceBeat == ERomanceBeat::Embrace;
-    const float Hold = bHolding ? FMath::SmoothStep(0.,2.2,Age)
+    const float Hold = bHolding ? FMath::SmoothStep(0.,2.2,Age)*(1.-FMath::SmoothStep(10.,12.2,Age))
         : bKiss ? EmbraceAtKissStart * (1.-FMath::SmoothStep(0.,1.35,Age)) : 0.;
-    const double Lean = bKiss ? FMath::SmoothStep(0.,1.35,Age)*(1.-FMath::SmoothStep(2.1,3.35,Age)) : .05;
-    const double Closeness = FMath::Lerp(Lean,.70,double(Hold));
+
+    const FVector Contact=(SceneWalker->RestingHeadPoint()+ScenePartner->RestingHeadPoint())*.5+FVector(0,-4.,-7.7);
     for (int32 Index=0; Index<2; ++Index)
     {
         const bool bSecond = Index == 1;
         auto* Person = bSecond ? static_cast<ARiverfrontCharacter*>(ScenePartner.Get()) : SceneWalker.Get();
         const double Toward = bSecond ? -1. : 1.;
+        const double Lean=bKiss ? FMath::SmoothStep(bSecond?.37:.04,1.75,Age)*(1.-FMath::SmoothStep(2.35,3.65,Age)) : 0.;
+        const double Closeness=FMath::Lerp(Lean,.64,double(Hold))*EveningBlend;
         const double Breathing = .55*FMath::Sin(Age*1.42 + Index*.6);
         const FVector Lap(25,-16,19), OtherLap(25,16,19);
-        const FVector Reach = bSecond ? FVector(33,-16,29) : FVector(33,16,52);
+        const FVector Reach = bSecond ? FVector(20,-18,22) : FVector(19,22,24);
         const double Hand = FMath::Clamp(Closeness*1.35 + .1,0.,1.);
-        Person->PoseBedActivity(bSecond ? FMath::Lerp(Lap,Reach,Hand) : Lap,
-            bSecond ? OtherLap : FMath::Lerp(OtherLap,Reach,Hand),
-            FRotator(-Closeness*18.+Breathing,Toward*(Closeness*10.+Hold*9.),Toward*(Closeness*16.+Hold*(bSecond ? 9. : 1.))),
-            Toward*(25.+Lean*12.-Hold*(bSecond ? 33. : 21.)));
+        const FVector BaseL(24,-15,22), BaseR(24,15,22);
+        const FVector Left=bSecond ? FMath::Lerp(Lap,Reach,Hand) : Lap;
+        const FVector Right=bSecond ? OtherLap : FMath::Lerp(OtherLap,Reach,Hand);
+        Person->PoseBedActivity(FMath::Lerp(BaseL,Left,double(EveningBlend)),FMath::Lerp(BaseR,Right,double(EveningBlend)),
+            FRotator(-Closeness*3.+Breathing*EveningBlend,Toward*(Closeness*17.),Toward*(Closeness*(bSecond?36.:39.))),
+            Toward*(EveningBlend*19.+Closeness*44.-Hold*34.), &Contact, bKiss ? Lean*EveningBlend : 0.);
     }
     if (Hold > 0.f)
     {
-        SceneWalker->RestArmOnShoulder(true,*ScenePartner.Get(),Hold);
+        SceneWalker->RestArmOnShoulder(true,*ScenePartner.Get(),Hold*EveningBlend);
         const float Answer = bHolding ? FMath::SmoothStep(.55,2.65,Age) : Hold;
-        ScenePartner->RestArmOnShoulder(false,*SceneWalker.Get(),Answer);
+        ScenePartner->RestArmOnShoulder(false,*SceneWalker.Get(),Answer*EveningBlend);
     }
-    if (bKiss && Age>=3.5)
+    if (bHolding && RestPhase==ERestPhase::Seated)
+    {
+        if (!bRomanceRecorded && Age>=2.7) bRomanceRecorded=RecordPartnerActivity(TEXT("Shared an embrace at Flat 2B"));
+        if (Age>=12.2)
+        {
+            RomanceBeat=ERomanceBeat::Close;
+            Notice(FString(ScenePartner->PartnerName())+TEXT(" · Let's sit here a little longer."));
+        }
+    }
+    if (bKiss && Age>=3.7 && RestPhase==ERestPhase::Seated)
     {
         RomanceBeat = ERomanceBeat::Close;
         if (!bRomanceRecorded)

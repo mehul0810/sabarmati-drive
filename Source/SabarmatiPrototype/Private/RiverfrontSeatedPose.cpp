@@ -129,6 +129,8 @@ void ARiverfrontCharacter::SampleBedRest(float Sit, float Recline)
         ReachSeated(Right?TEXT("Shoulderr"):TEXT("Shoulderl"),Right?TEXT("Elbowr"):TEXT("Elbowl"),HandName,
             Hand,Hand-Forward*21.+ForwardAxis*(Side*30.));
     }
+    SeatedSpine=ChangingMesh->GetBoneTransformByName(TEXT("Spine"),EBoneSpaces::ComponentSpace);
+    SeatedHead=ChangingMesh->GetBoneTransformByName(TEXT("Head"),EBoneSpaces::ComponentSpace);
     ChangingMesh->RefreshBoneTransforms();
     ChangingMesh->RefreshFollowerComponents();
 }
@@ -138,7 +140,23 @@ FVector ARiverfrontCharacter::BedBone(FName Bone) const
     return ChangingMesh ? ChangingMesh->GetSocketLocation(Bone) : GetMesh()->GetSocketLocation(Bone);
 }
 
-void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw)
+FVector ARiverfrontCharacter::RestingHeadPoint() const
+{
+    return GetMesh()->GetComponentTransform().TransformPosition(SeatedHead.GetLocation());
+}
+
+FVector ARiverfrontCharacter::LipPoint() const
+{
+    if (!ChangingMesh) return GetMesh()->GetSocketLocation(TEXT("Head"));
+    const FQuat Neutral=GetMesh()->GetComponentQuat()*SeatedHead.GetRotation();
+    const FTransform Head=ChangingMesh->GetSocketTransform(TEXT("Head"));
+    // Outer lip centroid relative to joint-head on the neutral resident mesh, in cm.
+    return Head.GetLocation()+(Head.GetRotation()*Neutral.Inverse()).RotateVector(
+        SeatFacing.Vector()*13.02-FVector::UpVector*3.85);
+}
+
+void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean,
+    float HeadYaw, const FVector* KissPoint, float KissWeight)
 {
     if (!bSharedSeated) return;
     const FQuat Frame = GetMesh()->GetComponentQuat();
@@ -146,10 +164,36 @@ void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& R
     const FQuat Tilt = Axes * Lean.Quaternion() * Axes.Inverse();
     auto Spine = SeatedSpine;
     Spine.SetRotation(Tilt * SeatedSpine.GetRotation());
-    ChangingMesh->SetBoneTransformByName(TEXT("Spine"), Spine, EBoneSpaces::ComponentSpace);
     auto Head = SeatedHead;
     Head.SetLocation(Spine.GetLocation() + Tilt.RotateVector(SeatedHead.GetLocation() - Spine.GetLocation()));
     Head.SetRotation(FQuat(Frame.UnrotateVector(FVector::UpVector), FMath::DegreesToRadians(HeadYaw)) * Tilt * SeatedHead.GetRotation());
+    // The face is weighted to both cervical joints. Keep the jaw and cheeks
+    // on the same rigid head turn as the scalp at the point of contact.
+    const FTransform NeutralNeck=GetMesh()->GetSocketTransform(TEXT("Neck"),RTS_Component);
+    FTransform Neck=NeutralNeck.GetRelativeTransform(SeatedHead)*Head;
+    if (KissPoint && KissWeight>0.f)
+    {
+        const FTransform Body=GetMesh()->GetComponentTransform();
+        const FVector Aim=(*KissPoint-RestingHeadPoint()).GetSafeNormal2D();
+        const double Side=FVector::DotProduct(Aim,SeatFacing.RotateVector(FVector::RightVector))>0. ? 1. : -1.;
+        const FQuat Facing=FQuat(Aim,FMath::DegreesToRadians(Side*4.))
+            * FRotationMatrix::MakeFromXZ(Aim,FVector::UpVector).ToQuat();
+        const FVector TargetHead=*KissPoint-Facing.RotateVector(FVector(13.42,0.,-3.85));
+        const FVector Axis=SeatedHead.GetLocation()-SeatedSpine.GetLocation();
+        const FVector Toward=Body.InverseTransformPosition(TargetHead)-SeatedSpine.GetLocation();
+        const FQuat Bend=FQuat::FindBetweenNormals(Axis.GetSafeNormal(),Toward.GetSafeNormal());
+        const FQuat Twist(Axis.GetSafeNormal(),FMath::DegreesToRadians(Side*28.));
+        FTransform KissSpine=SeatedSpine, KissHead=SeatedHead;
+        KissSpine.SetRotation(Bend*Twist*SeatedSpine.GetRotation());
+        KissHead.SetLocation(SeatedSpine.GetLocation()+Bend.RotateVector(Axis));
+        KissHead.SetRotation(Frame.Inverse()*Facing*SeatFacing.Quaternion().Inverse()*Frame*SeatedHead.GetRotation());
+        const FTransform KissNeck=NeutralNeck.GetRelativeTransform(SeatedHead)*KissHead;
+        Neck.BlendWith(KissNeck,KissWeight);
+        Spine.BlendWith(KissSpine,KissWeight);
+        Head.BlendWith(KissHead,KissWeight);
+    }
+    ChangingMesh->SetBoneTransformByName(TEXT("Spine"), Spine, EBoneSpaces::ComponentSpace);
+    ChangingMesh->SetBoneTransformByName(TEXT("Neck"), Neck, EBoneSpaces::ComponentSpace);
     ChangingMesh->SetBoneTransformByName(TEXT("Head"), Head, EBoneSpaces::ComponentSpace);
     const auto At = [this](FVector Local) { return SeatOrigin + SeatFacing.RotateVector(Local); };
     ReachSeated(TEXT("Shoulderl"), TEXT("Elbowl"), TEXT("Handl"), At(Left), At(Left + FVector(-18,-34,-8)));
@@ -168,7 +212,7 @@ void ARiverfrontCharacter::RestArmOnShoulder(bool bRight, const ARiverfrontChara
     const FVector Contact = Other.BedBone(bRight ? TEXT("Shoulderl") : TEXT("Shoulderr"))
         + Other.SeatFacing.RotateVector(FVector(-5., 0., bRight ? 4. : -3.));
     const FVector Hand = FMath::Lerp(BedBone(Wrist), Contact, Weight);
-    const FVector Pole = BedBone(Shoulder) + SeatFacing.RotateVector(FVector(19.,bRight ? 48. : -48.,8.));
+    const FVector Pole = BedBone(Shoulder) + SeatFacing.RotateVector(FVector(-19.,bRight ? 29. : -29.,-31.));
     ReachSeated(Shoulder,Elbow,Wrist,Hand,Pole);
     ChangingMesh->RefreshBoneTransforms();
     ChangingMesh->RefreshFollowerComponents();

@@ -22,11 +22,13 @@ void ARiverfrontPlayerController::StartBedRest(bool Left, bool Sleep)
     }
     auto* Person=Partner.Get();
     bRestTogether=Person && !Person->bIsCrouched && Person->SupportsClothingChange()
+        && FMath::Abs(Walker->GetActorLocation().Z-Person->GetActorLocation().Z)<60.
         && FVector::DistSquared(Person->GetActorLocation(),Walker->GetActorLocation())<FMath::Square(425.);
     if (bRestTogether)
     {
         Person->StopWalk(); bPartnerFollowing=false; bPartnerTeaPlanned=false; ScenePartner=Person;
     }
+    bBedInvitation=false;
     bLeftBed=Left;
     bSleepAfterRest=Sleep;
     RestPhase=ERestPhase::Approach;
@@ -98,9 +100,27 @@ void ARiverfrontPlayerController::UpdateBedRest(float Dt)
         for (int32 I=0; I<Count; ++I)
         {
             const double X=(bLeftBed!=(I!=0)) ? -257. : -179.;
-            if (!People[I]->BeginBedRest(At(X,487,58.5))) { EndHomeScene(); return; }
+            const double SeatX=bBedInvitation ? X+(I ? -9. : 9.) : X;
+            if (!People[I]->BeginBedRest(At(SeatX,487,58.5))) { EndHomeScene(); return; }
         }
         RestPhase=ERestPhase::Sit;
+    }
+    if (HomeScene==EHomeScene::Romance)
+    {
+        if (RestPhase==ERestPhase::Seated)
+        {
+            const float Previous=EveningBlend;
+            EveningBlend=FMath::Min(1.f,EveningBlend+Dt*1.45f);
+            UpdateRomance(GetWorld()->GetTimeSeconds()-BedBeatStart);
+            if (Previous<1.f && EveningBlend>=1.f && RomanceBeat==ERomanceBeat::Close) OpenRomanceChoice();
+            return;
+        }
+        if (EveningBlend>0.f)
+        {
+            EveningBlend=FMath::Max(0.f,EveningBlend-Dt*1.8f);
+            UpdateRomance(ReleaseGestureAge);
+            return;
+        }
     }
     if (RestPhase==ERestPhase::Settled && bSleepAfterRest && GetWorld()->GetTimeSeconds()-BedBeatStart>=1.25)
         ChooseRest(false,true);
@@ -124,7 +144,8 @@ void ARiverfrontPlayerController::UpdateBedRest(float Dt)
     else if (RestPhase==ERestPhase::Sit && RestProgress>=1.f)
     {
         RestPhase=bSleepAfterRest ? ERestPhase::Recline : ERestPhase::Seated;
-        if (!bSleepAfterRest) Notice(TEXT("E · Bedside choices"));
+        if (bBedInvitation) { HomeScene=EHomeScene::Romance; BeginRomance(); }
+        else if (!bSleepAfterRest) Notice(TEXT("E · Bedside choices"));
     }
     else if (RestPhase==ERestPhase::Recline && RestProgress>=2.f)
     {
@@ -159,7 +180,9 @@ void ARiverfrontPlayerController::ChooseRest(bool LieDown, bool Sleep)
 void ARiverfrontPlayerController::RiseFromBed()
 {
     if (IsShowingMenu()) ResumeDrive();
-    if (HomeScene!=EHomeScene::BedRest) return;
+    if (HomeScene!=EHomeScene::BedRest && HomeScene!=EHomeScene::Romance) return;
+    if (RestPhase==ERestPhase::Rise) return;
+    ReleaseGestureAge=GetWorld()->GetTimeSeconds()-BedBeatStart;
     bSleepAfterRest=false;
     if (RestPhase==ERestPhase::Approach) EndHomeScene();
     else RestPhase=ERestPhase::Rise;

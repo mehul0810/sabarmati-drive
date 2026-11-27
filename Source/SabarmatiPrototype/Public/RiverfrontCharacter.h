@@ -55,7 +55,9 @@ public:
     bool BeginBedRest(const FVector& Seat);
     void SampleBedRest(float Sit, float Recline);
     bool IsSeatedInPlace() const { return bSharedSeated; }
-    void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw);
+    void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw, const FVector* KissPoint=nullptr, float KissWeight=0.f);
+    FVector RestingHeadPoint() const;
+    FVector LipPoint() const;
     FVector BedBone(FName Bone) const;
     void RestArmOnShoulder(bool bRight, const ARiverfrontCharacter& Other, float Weight);
     void LookAsideWhileSeated(float Yaw);
