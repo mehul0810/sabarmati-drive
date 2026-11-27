@@ -2153,7 +2153,7 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
 
 void ARiverfrontPlayerController::RunRadioReview(const FString& Folder, bool Reopen)
 {
-    enum class EStep { Title, SetUp, Tune, Cancel, Repeat, Dance, Door, Drive, Listen, Playing };
+    enum class EStep { Title, SetUp, InviteWalk, Doorway, Porch, Tune, Cancel, Repeat, Dance, Door, Drive, Listen, Playing };
     struct FCheck { EStep Step=EStep::Title; double Start=FPlatformTime::Seconds(), Mark=0.; bool Picture=false; };
     auto Test=MakeShared<FCheck>();
     if (!FParse::Param(FCommandLine::Get(),TEXT("DeterministicAudio"))) FApp::SetVolumeMultiplier(0.f);
@@ -2191,9 +2191,31 @@ void ARiverfrontPlayerController::RunRadioReview(const FString& Folder, bool Reo
                 if (!RiverfrontLife::Load(ProfileSlot)->bSharedPorchSong) return End(false,TEXT("saved preset"));
                 Test->Step=EStep::Door; break;
             }
-            if (!Walker->TeleportTo(At(139,-58,95),FRotator::ZeroRotator)
-                || !Partner->TeleportTo(At(49,-58,95),FRotator::ZeroRotator)) return End(false,TEXT("reach porch"));
-            Test->Mark=Now; Test->Step=EStep::Tune; break;
+            if (!Walker->TeleportTo(At(5,77,95),FRotator::ZeroRotator)
+                || !Partner->TeleportTo(At(-88,92,95),FRotator::ZeroRotator)) return End(false,TEXT("set up living room"));
+            Test->Mark=Now; Test->Step=EStep::InviteWalk; break;
+        case EStep::InviteWalk:
+            if (!Walker || Now-Test->Mark<.45) break;
+            SetControlRotation((Partner->GetActorLocation()-Walker->GetActorLocation()).Rotation());
+            if (UpdateInteractionPrompt().Subject!=Partner->PartnerName()) return End(false,TEXT("speak to partner"));
+            Interact();
+            if (!Click(TEXT("PartnerWalk")) || !Partner->IsFollowing()) return End(false,TEXT("walk together"));
+            Test->Step=EStep::Doorway; break;
+        case EStep::Doorway:
+        case EStep::Porch:
+        {
+            const bool AtDoor=Test->Step==EStep::Doorway;
+            const FVector Target=At(AtDoor?0.:137.,-60,95);
+            const FVector Delta=Target-Walker->GetActorLocation();
+            if (Delta.SizeSquared2D()>FMath::Square(5.))
+            {
+                Walker->AddMovementInput(Delta.GetSafeNormal2D(),FMath::Clamp(float(Delta.Size2D()/48.),.14f,.60f));
+                break;
+            }
+            Walker->GetCharacterMovement()->StopMovementImmediately();
+            Test->Step=AtDoor ? EStep::Porch : EStep::Tune;
+            Test->Mark=Now; break;
+        }
         case EStep::Tune:
             if (!Walker || Now-Test->Mark<.45) break;
             SetControlRotation(FRotator(-8,78,0));
