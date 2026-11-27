@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "RiverfrontCar.h"
+#include "RiverfrontCalendar.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontGameMode.h"
 #include "Components/BoxComponent.h"
@@ -256,6 +257,11 @@ void ARiverfrontPlayerController::RunMorningReview()
     {
         UE_LOG(LogTemp,Error,TEXT("Morning review failed initial save or folder check: %s, continue=%d, profile=%d"),*Folder,bContinue,HasLocalProfile());
         FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("SabarmatiBedReview")))
+    {
+        RunBedActivitiesReview(Folder);
         return;
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPartnerReview")))
@@ -1445,7 +1451,9 @@ void ARiverfrontPlayerController::RunMorningReview()
                 if (!bWaking)
                 {
                     if (Age>3.) return Fail(TEXT("repeat sleep input"));
-                    GameKey(EKeys::E); return true;
+                    if (Overlay) PressMorningButton(Overlay,TEXT("BedSleep"));
+                    else GameKey(EKeys::E);
+                    return true;
                 }
                 if (!Walker->IsLyingOnBed() || FVector::Dist(Walker->GetAvatarMesh()->GetSocketLocation(TEXT("Head")),
                     FRiverfrontFirstMorningWorld::Pillow())>5.) return Fail(TEXT("repeat sleep pose"));
@@ -2128,6 +2136,161 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
             }
             return false;
         }));
+}
+
+void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
+{
+    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Kiss, Night, Finish, Sleep };
+    struct FCheck
+    {
+        EVisit Step=EVisit::Title;
+        double Start=FPlatformTime::Seconds();
+        bool bPillowShot=false, bKissShot=false, bTrialShot=false;
+        int32 Shared=0;
+        int64 StartMinute=0;
+        double StartWorldTime=0.;
+        FString FirstDraft;
+    };
+    auto Check=MakeShared<FCheck>();
+    const bool bColdContinue=HasLocalProfile();
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Check,Folder,bColdContinue](float)
+    {
+        const auto Fail=[&](const TCHAR* Why)
+        {
+            UE_LOG(LogTemp,Error,TEXT("Grand City bedside review failed at %d: %s"),int32(Check->Step),Why);
+            FPlatformMisc::RequestExitWithStatus(false,1); return false;
+        };
+        if (FPlatformTime::Seconds()-Check->Start>135.) return Fail(TEXT("timeout"));
+        const auto Click=[&](FName Key) { return PressMorningButton(Overlay,Key); };
+        const auto Bed=[&]()
+        {
+            SetControlRotation(FRotator(-8,166,0));
+            if (UpdateInteractionPrompt().Action!=TEXT("Use bedside")) return false;
+            Interact();
+            return FindMorningControl(Overlay,TEXT("BedSleep")).IsValid();
+        };
+        const auto Shot=[&](const TCHAR* Name)
+        {
+            FScreenshotRequest::RequestScreenshot(Folder / Name,true,false,false,FIntRect(),true);
+        };
+        auto* Walker=Cast<ARiverfrontCharacter>(GetPawn());
+        const auto* Mode=GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+        auto* District=Mode?Mode->GetDistrict():nullptr;
+        switch (Check->Step)
+        {
+        case EVisit::Title:
+            if (!HasLocalProfile())
+            {
+                auto Name=FindMorningControl(Overlay,TEXT("MorningName"));
+                if (!Name) return true;
+                if (FParse::Param(FCommandLine::Get(),TEXT("BedReviewArjun"))) Click(TEXT("ProfileGenderFemale"));
+                StaticCastSharedPtr<SEditableTextBox>(Name)->SetText(FText::FromString(TEXT("Bedside Playtest")));
+                if (!Click(TEXT("MorningCreateProfile"))) return Fail(TEXT("create profile"));
+                return true;
+            }
+            if (!Click(TEXT("MorningStart"))) return true;
+            Check->Step=EVisit::Bed; break;
+        case EVisit::Bed:
+            if (bWaking || !Walker || !Partner.IsValid() || !District || !Walker->GetCharacterMovement()->IsMovingOnGround()) return true;
+            if (!Walker->TeleportTo(FRiverfrontFirstMorningWorld::Bedside(),FRotator::ZeroRotator)) return Fail(TEXT("approach bed"));
+            if (bColdContinue)
+            {
+                const auto* Profile=RiverfrontLife::Load(ProfileSlot);
+                if (!Profile || Profile->PhoneWallpaper.IsEmpty() || IFileManager::Get().FileSize(*(AlbumDirectory()/Profile->PhoneWallpaper))<1000
+                    || !Bed() || !Click(TEXT("BedAlbum")) || !FindMorningControl(Overlay,TEXT("BedSetWallpaper")))
+                    return Fail(TEXT("saved album and wallpaper after relaunch"));
+                UE_LOG(LogTemp,Display,TEXT("Grand City bedside album passed after relaunch: %s"),*Profile->PhoneWallpaper);
+                FPlatformMisc::RequestExitWithStatus(false,0); return false;
+            }
+            if (FParse::Param(FCommandLine::Get(),TEXT("BedReviewEvening")))
+            {
+                TogglePauseMenu();
+                for (int32 Hour=0; Hour<14; ++Hour)
+                    if (!Click(TEXT("AdvanceTimeHour"))) return Fail(TEXT("set up evening through the pause menu"));
+                ResumeDrive();
+            }
+            Check->Shared=RiverfrontLife::Load(ProfileSlot)->SharedPartnerActivities;
+            Check->StartMinute=District->GetClock().Minute;
+            Check->StartWorldTime=GetWorld()->GetTimeSeconds();
+            if (!Bed() || !Click(TEXT("BedPillows"))) return Fail(TEXT("start first rally"));
+            TogglePauseMenu();
+            if (HomeScene!=EHomeScene::None || IsMoveInputIgnored()) return Fail(TEXT("truce and return to control"));
+            if (!Bed() || !Click(TEXT("BedPillows")) || HomeScene!=EHomeScene::PillowFight) return Fail(TEXT("start pillow fight"));
+            Check->Step=EVisit::Fight; break;
+        case EVisit::Fight:
+            if (HomeScene==EHomeScene::None)
+            {
+                if (PillowRound!=3 || PillowDodges<1 || IsMoveInputIgnored()) return Fail(TEXT("rounds, dodge and input restoration"));
+                Check->Step=EVisit::Camera; break;
+            }
+            if (PillowBeat==EPillowBeat::Ready) Interact();
+            if (PillowBeat==EPillowBeat::Reply && GetWorld()->GetTimeSeconds()-BedBeatStart>.39 && PillowRound!=1) PillowDodge();
+            if (PillowBeat==EPillowBeat::Swing && !Check->bPillowShot && GetWorld()->GetTimeSeconds()-BedBeatStart>.36)
+            {
+                Shot(TEXT("pillow-fight.png")); Check->bPillowShot=true;
+            }
+            break;
+        case EVisit::Camera:
+            if (!Bed() || !Click(TEXT("BedPhoto")) || !Click(TEXT("BedPose0"))) return Fail(TEXT("pose timer"));
+            Check->Step=EVisit::Retake; break;
+        case EVisit::Retake:
+            if (!IsShowingMenu()) return true;
+            Check->FirstDraft=DraftPhoto;
+            if (IFileManager::Get().FileSize(*DraftPhoto)<1000 || !Click(TEXT("BedRetake"))
+                || IFileManager::Get().FileExists(*Check->FirstDraft) || !Click(TEXT("BedPose2"))) return Fail(TEXT("retake"));
+            Check->Step=EVisit::Keep; break;
+        case EVisit::Keep:
+            if (!IsShowingMenu()) return true;
+            if (!Check->bTrialShot)
+            {
+                Shot(TEXT("phone-review.png")); Check->bTrialShot=true; return true;
+            }
+            if (FScreenshotRequest::IsScreenshotRequested()) return true;
+            if (!Click(TEXT("BedWallpaper"))) return Fail(TEXT("keep and use wallpaper"));
+            Check->Step=EVisit::Archive; break;
+        case EVisit::Archive:
+        {
+            auto* Saved=RiverfrontLife::Load(ProfileSlot);
+            if (!Saved || Saved->PhoneWallpaper.IsEmpty() || IFileManager::Get().FileSize(*(AlbumDirectory()/Saved->PhoneWallpaper))<1000)
+                return Fail(TEXT("persistent photo and wallpaper"));
+            if (!Bed() || !Click(TEXT("BedAlbum")) || !FindMorningControl(Overlay,TEXT("BedSetWallpaper")) || !Click(TEXT("RoutineBack")))
+                return Fail(TEXT("open album"));
+            Check->Step=EVisit::Invite; break;
+        }
+        case EVisit::Invite:
+            if (!Bed() || !Click(TEXT("BedRomance")) || !Click(TEXT("BedLeave")) || HomeScene!=EHomeScene::None ||
+                IsMoveInputIgnored() || !Bed() || !Click(TEXT("BedRomance")) || !Click(TEXT("BedKiss")))
+                return Fail(TEXT("decline, invite again and kiss"));
+            Check->Step=EVisit::Kiss; break;
+        case EVisit::Kiss:
+            if (RomanceBeat==ERomanceBeat::LeanIn && GetWorld()->GetTimeSeconds()-BedBeatStart>1.55 && !Check->bKissShot)
+            {
+                Shot(TEXT("quiet-kiss.png")); Check->bKissShot=true;
+            }
+            if (!IsShowingMenu()) return true;
+            if (!Click(TEXT("BedPrivate"))) return Fail(TEXT("mutual private moment"));
+            Check->Step=EVisit::Night; break;
+        case EVisit::Night:
+            if (RomanceBeat!=ERomanceBeat::After || GetWorld()->GetTimeSeconds()-BedBeatStart<1.5) return true;
+            Interact();
+            if (!Click(TEXT("BedLinger"))) return Fail(TEXT("stay together after fade"));
+            TogglePauseMenu();
+            Check->Step=EVisit::Finish; break;
+        case EVisit::Finish:
+            if (!Walker || !District || HomeScene!=EHomeScene::None || Walker->IsSeatedInPlace() || Partner->IsSeatedInPlace()
+                || IsMoveInputIgnored() || FMath::Abs((District->GetClock().Minute-Check->StartMinute)
+                    -(GetWorld()->GetTimeSeconds()-Check->StartWorldTime)*RiverfrontCalendar::GameMinutesPerSecond)>3.
+                || RiverfrontLife::Load(ProfileSlot)->SharedPartnerActivities!=Check->Shared+3)
+                return Fail(TEXT("end scenes, clock and relationship persistence"));
+            if (!Bed() || !Click(TEXT("BedSleep")) || !bWaking) return Fail(TEXT("original sleep choice"));
+            Check->Step=EVisit::Sleep; break;
+        case EVisit::Sleep:
+            if (bWaking) return true;
+            UE_LOG(LogTemp,Display,TEXT("Grand City bedside review passed: partner=%s rounds=%d dodged=%d photo retained, retake, album, wallpaper, invitation, kiss, private fade, rest and return to control."),Partner->PartnerName(),PillowRound,PillowDodges);
+            FPlatformMisc::RequestExitWithStatus(false,0); return false;
+        }
+        return true;
+    }));
 }
 
 // Home routines share the same isolated profile and real Slate controls as the morning review.
