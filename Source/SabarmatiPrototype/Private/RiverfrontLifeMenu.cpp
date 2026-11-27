@@ -166,7 +166,13 @@ public:
             [
                 SNew(STextBlock).Tag(TEXT("LifeSelected")).AutoWrapText(true).ColorAndOpacity(Paper)
                     .Font(FCoreStyle::GetDefaultFontStyle("Bold",15))
-                    .Text_Lambda([this]{ return Copy(ItemLabel(Selected)); })
+                    .Text_Lambda([this]
+                    {
+                        const FName Outer = Cover();
+                        if (DressingPartner.IsValid() && !Outer.IsNone())
+                            return Copy(FString::Printf(TEXT("Take off %s to reach %s."), *ItemLabel(Outer), *ItemLabel(Selected)));
+                        return Copy(ItemLabel(Selected));
+                    })
             ];
             Actions->AddSlot().AutoHeight().Padding(0,6,0,0)
             [
