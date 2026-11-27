@@ -71,6 +71,9 @@ ARiverfrontCharacter::ARiverfrontCharacter()
     Movement->bOrientRotationToMovement = true;
     Movement->RotationRate = FRotator(0, 585, 0);
     Movement->MaxWalkSpeed = WalkSpeed;
+    Movement->GetNavAgentPropertiesRef().bCanCrouch = true;
+    Movement->SetCrouchedHalfHeight(63.f);
+    Movement->MaxWalkSpeedCrouched = 120.f;
     Movement->MaxAcceleration = 850.f;
     Movement->BrakingDecelerationWalking = 900.f;
     Movement->JumpZVelocity = 440.f;
@@ -965,6 +968,11 @@ void ARiverfrontCharacter::BeginSeatExit(const FVector& Seat,const FVector& Land
 void ARiverfrontCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bIsCrouched || CrouchCameraDrop > 0.f)
+    {
+        CrouchCameraDrop = FMath::FInterpConstantTo(CrouchCameraDrop, bIsCrouched ? 36.f : 0.f, DeltaSeconds, 110.f);
+        Arm->TargetOffset.Z = 54. + (92. - GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()) - CrouchCameraDrop;
+    }
     if (ExitElapsed>=0.f)
     {
         ExitElapsed+=DeltaSeconds;
@@ -1093,6 +1101,8 @@ void ARiverfrontCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAxis(TEXT("LookPitch"), this, &APawn::AddControllerPitchInput);
     Input->BindAction(TEXT("BrakeOrJump"), IE_Pressed, this, &ARiverfrontCharacter::JumpOrTraverse);
     Input->BindAction(TEXT("BrakeOrJump"), IE_Released, this, &ACharacter::StopJumping);
+    Input->BindAction(TEXT("Crouch"), IE_Pressed, this, &ARiverfrontCharacter::BeginCrouch);
+    Input->BindAction(TEXT("Crouch"), IE_Released, this, &ARiverfrontCharacter::EndCrouch);
     Input->BindAction(TEXT("Sprint"), IE_Pressed, this, &ARiverfrontCharacter::Sprint);
     Input->BindAction(TEXT("Sprint"), IE_Released, this, &ARiverfrontCharacter::StopSprint);
     Input->BindAction(TEXT("Interact"), IE_Pressed, this, &ARiverfrontCharacter::Interact);
@@ -1101,10 +1111,21 @@ void ARiverfrontCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAction(TEXT("DebugStats"), IE_Pressed, this, &ARiverfrontCharacter::ToggleStats);
 }
 
+void ARiverfrontCharacter::BeginCrouch()
+{
+    if (!bInFittingPose && !TraversalSource && !IsMoveInputIgnored() && GetCharacterMovement()->IsMovingOnGround())
+        Crouch();
+}
+
+void ARiverfrontCharacter::EndCrouch()
+{
+    UnCrouch();
+}
+
 void ARiverfrontCharacter::JumpOrTraverse()
 {
     if (auto* Player = Cast<ARiverfrontPlayerController>(Controller); Player && Player->PillowDodge()) return;
-    if (TraversalSource || bInFittingPose || GetCharacterMovement()->IsSwimming()) return;
+    if (IsMoveInputIgnored() || TraversalSource || bInFittingPose || bIsCrouched || GetCharacterMovement()->IsSwimming()) return;
     if (bBlueprintAvatarActive && TryAvatarTraversal()) return;
     if (TryStreetTraversal()) return;
     Jump();
@@ -1135,6 +1156,7 @@ FString ARiverfrontCharacter::GetWaterHint() const
 
 void ARiverfrontCharacter::Sprint()
 {
+    if (IsMoveInputIgnored()) return;
     bDiving=true;
     GetCharacterMovement()->MaxWalkSpeed = SprintSpeed;
 }

@@ -17,6 +17,7 @@ ARiverfrontPartner::ARiverfrontPartner()
     AutoPossessAI = EAutoPossessAI::Disabled;
     GetCharacterMovement()->bRunPhysicsWithNoController = true;
     GetCapsuleComponent()->SetCanEverAffectNavigation(false);
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
     // Leave narrow doorways and stairs passable while the partner is waiting.
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
     if (auto* Arm = FindComponentByClass<USpringArmComponent>())
@@ -55,6 +56,7 @@ void ARiverfrontPartner::StartWalk(ARiverfrontCharacter& Player)
 
 void ARiverfrontPartner::StopWalk()
 {
+    UnCrouch();
     WalkLeader.Reset();
     WalkTrail.Reset();
     GetCharacterMovement()->StopMovementImmediately();
@@ -90,6 +92,8 @@ void ARiverfrontPartner::FollowWalk(float DeltaSeconds)
         StopWalk();
         return;
     }
+    if (Player->bIsCrouched) Crouch();
+    else UnCrouch();
     const FVector Here = GetActorLocation();
     const FVector PlayerPosition = Player->GetActorLocation();
     const double Gap = FVector::Dist(Here, PlayerPosition);

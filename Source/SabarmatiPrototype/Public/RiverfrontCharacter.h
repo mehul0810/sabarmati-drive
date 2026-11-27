@@ -113,6 +113,9 @@ protected:
     bool TryAvatarTraversal();
 
 private:
+    void BeginCrouch();
+    void EndCrouch();
+    float CrouchCameraDrop = 0.f;
     bool bSharedSeated = false;
     FTransform BeforeSharedSeat;
     FTransform SeatedHead, SeatedSpine;

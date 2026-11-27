@@ -363,13 +363,13 @@ void Controls(FInstruments& Draw,bool City)
 {
     const TCHAR* Keys[] = { TEXT("W A S D  /  SHIFT"), TEXT("E  /  I"), TEXT("SPACE  /  O"),
         TEXT("C  /  Z X  /  H"), City?TEXT("N  /  V  /  M"):TEXT("N  /  G  /  M"),
-        TEXT("T  /  P  /  Y"), TEXT("B  /  F  /  F3"), TEXT("R  /  ESC") };
+        TEXT("T  /  P  /  Y"), TEXT("B  /  F  /  F3"), TEXT("R  /  ESC"), TEXT("LEFT CTRL") };
     const TCHAR* Actions[] = { TEXT("Move or drive  /  Run"), TEXT("Interact, enter or exit  /  Wallet"),
         TEXT("Jump, vault, climb or brake  /  Door"), TEXT("Camera  /  Indicators  /  Horn"),
         City?TEXT("Destination  /  Street travel  /  Map"):TEXT("Destination  /  River run  /  Map"),
         TEXT("Lighting  /  Weather  /  Clock"), TEXT("Hazards  /  Service  /  Frame timing"),
-        TEXT("Reset  /  Pause") };
-    Draw.Plate(16,17,377,249,Graphite.CopyWithNewOpacity(.93f));
+        TEXT("Reset  /  Pause"), TEXT("Hold to crouch on foot") };
+    Draw.Plate(16,17,377,271,Graphite.CopyWithNewOpacity(.93f));
     Draw.Label(TEXT("Controls"),FVector2D(32,39),21,TEXT("BoldCondensed"),Ivory);
     Draw.Label(TEXT("F1   Close"),FVector2D(32,66),11,TEXT("Medium"),Gold);
     for (int32 I=0; I<UE_ARRAY_COUNT(Keys); ++I)
