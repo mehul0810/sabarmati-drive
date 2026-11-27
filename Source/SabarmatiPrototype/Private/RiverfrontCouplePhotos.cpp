@@ -10,6 +10,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/GameViewportClient.h"
+#include "ImageWriteQueue.h"
+#include "Modules/ModuleManager.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -127,6 +130,44 @@ bool ARiverfrontPlayerController::TakingCouplePhoto() const
     return HomeScene==EHomeScene::CouplePhoto && bPhotoRequested;
 }
 
+void ARiverfrontPlayerController::ReleasePhotoCapture()
+{
+    UGameViewportClient::OnScreenshotCaptured().Remove(PhotoCaptureHandle);
+    PhotoCaptureHandle.Reset();
+}
+
+void ARiverfrontPlayerController::WritePhonePhoto(int32 Width, int32 Height, const TArray<FColor>& Pixels)
+{
+    ReleasePhotoCapture();
+    if (DraftPhoto.IsEmpty() || FScreenshotRequest::GetFilename() != DraftPhoto) return;
+    const FString Draft = DraftPhoto;
+    const FString Pending = FPaths::ChangeExtension(Draft,TEXT("writing.png"));
+    TArray64<FColor> Copy(Pixels.GetData(), Pixels.Num());
+    auto Task = MakeUnique<FImageWriteTask>();
+    Task->Format = EImageFormat::PNG;
+    Task->Filename = Pending;
+    Task->PixelData = MakeUnique<TImagePixelData<FColor>>(FIntPoint(Width,Height),MoveTemp(Copy));
+    Task->AddPreProcessorToSetAlphaOpaque();
+    Task->OnCompleted = [Weak=TWeakObjectPtr<ARiverfrontPlayerController>(this),Draft,Pending](bool Saved)
+    {
+        auto& Files = IFileManager::Get();
+        // Publish the complete preview on the game thread. A cancelled shot cannot replace a retake.
+        if (Saved && Weak.IsValid() && Weak->DraftPhoto == Draft && Files.Move(*Draft,*Pending,false)) return;
+        Files.Delete(*Pending,false,true,true);
+        if (Weak.IsValid() && Weak->DraftPhoto == Draft)
+        {
+            Weak->EndBedVisit();
+            Weak->Notice(TEXT("The camera could not save this photo."));
+        }
+    };
+    auto& Queue = FModuleManager::LoadModuleChecked<IImageWriteQueueModule>(TEXT("ImageWriteQueue")).GetWriteQueue();
+    if (!Queue.Enqueue(MoveTemp(Task),false).IsValid())
+    {
+        EndBedVisit();
+        Notice(TEXT("The camera is busy. Try another photo."));
+    }
+}
+
 void ARiverfrontPlayerController::UpdatePhoto(double Age)
 {
     PoseForLens(*SceneWalker.Get(),PhotoPose,FMath::SmoothStep(.2,1.15,Age),1.);
@@ -147,9 +188,11 @@ void ARiverfrontPlayerController::UpdatePhoto(double Age)
         }
         DraftPhoto=AlbumDirectory() / (TEXT("Preview-")+FGuid::NewGuid().ToString(EGuidFormats::Digits)+TEXT(".png"));
         bPhotoRequested=true;
+        PhotoCaptureHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this,&ThisClass::WritePhonePhoto);
         FScreenshotRequest::RequestScreenshot(DraftPhoto,false,false,false);
         return;
     }
+    if (!FScreenshotRequest::IsScreenshotRequested() && PhotoCaptureHandle.IsValid()) ReleasePhotoCapture();
     if (!FScreenshotRequest::IsScreenshotRequested() && IFileManager::Get().FileSize(*DraftPhoto)>0) ReviewPhoto();
     else if (Age>10.) { EndHomeScene(); Notice(TEXT("The camera could not save this photo.")); }
 }

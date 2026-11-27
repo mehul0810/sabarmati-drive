@@ -202,6 +202,9 @@ private:
     void RetakePhoto();
     void OpenPhoneAlbum(int32 Offset = 0);
     FString AlbumDirectory() const;
+    FDelegateHandle PhotoCaptureHandle;
+    void WritePhonePhoto(int32 Width, int32 Height, const TArray<FColor>& Pixels);
+    void ReleasePhotoCapture();
     FString DraftPhoto;
     int32 PhotoPose = 0, PartnerPose = 0, AlbumIndex = 0;
     bool bPhotoRequested = false;

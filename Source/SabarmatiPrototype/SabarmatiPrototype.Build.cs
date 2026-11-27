@@ -12,6 +12,6 @@ public class SabarmatiPrototype : ModuleRules
         PublicDependencyModuleNames.AddRange(new[] {
             "Core", "CoreUObject", "Engine", "InputCore", "AIModule"
         });
-        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "ProceduralMeshComponent", "RenderCore", "RHI", "Json", "MoviePlayer", "MediaAssets", "LevelSequence", "MovieScene", "MovieSceneTracks", "ChaosVehicles", "AnimGraphRuntime", "AnimationCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "ProceduralMeshComponent", "RenderCore", "RHI", "Json", "MoviePlayer", "MediaAssets", "ImageWriteQueue", "ImageWrapper", "LevelSequence", "MovieScene", "MovieSceneTracks", "ChaosVehicles", "AnimGraphRuntime", "AnimationCore" });
     }
 }

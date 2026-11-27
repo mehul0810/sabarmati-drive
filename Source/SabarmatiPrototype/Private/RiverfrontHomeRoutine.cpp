@@ -161,6 +161,7 @@ void ARiverfrontPlayerController::EndHomeScene()
     if (HomeScene == EHomeScene::None) return;
     for (auto& Pillow : Pillows)
         if (Pillow.IsValid()) { Pillow->DestroyComponent(); Pillow.Reset(); }
+    if (PhotoCaptureHandle.IsValid()) ReleasePhotoCapture();
     if (!DraftPhoto.IsEmpty())
     {
         if (FScreenshotRequest::IsScreenshotRequested() && FScreenshotRequest::GetFilename() == DraftPhoto)
