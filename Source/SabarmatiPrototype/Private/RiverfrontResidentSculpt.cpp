@@ -5,6 +5,8 @@
 #include "Misc/PackageName.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshAttributes.h"
+#include "SkeletalMeshAttributes.h"
+#include "Misc/FileHelper.h"
 #include "UObject/MetaData.h"
 #include "UObject/SavePackage.h"
 
@@ -133,7 +135,7 @@ bool SaveSculpt(USkeletalMesh& Mesh)
     return true;
 }
 
-bool SculptWardrobe()
+bool CollectWardrobeMeshes(TArray<USkeletalMesh*>& Meshes)
 {
     const TCHAR* Outfits[] = {
         TEXT("Everyday/SK_RiverEveryday"), TEXT("Tailored/SK_FittedKurta"),
@@ -145,24 +147,128 @@ bool SculptWardrobe()
         TEXT("Western/SK_MaleQuilted"), TEXT("Western/SK_FemaleQuilted"),
         TEXT("Western/SK_MaleBlazer"), TEXT("Western/SK_FemaleBlazer")
     };
-    TArray<USkeletalMesh*> Meshes;
     for (const TCHAR* Outfit : Outfits)
     {
         const FString Package = FString(TEXT("/Game/Sabarmati/Riverfront/People/Wardrobe/")) + Outfit;
         const FString Path = Package + TEXT(".") + FPackageName::GetShortName(Package);
         auto* Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
-        if (!Mesh || !Mesh->HasMeshDescription(0) || !Mesh->GetMorphTargets().IsEmpty())
+        if (!Mesh || !Mesh->HasMeshDescription(0))
         {
-            UE_LOG(LogTemp, Error, TEXT("Missing unmodified source mesh geometry at %s"), *Path);
+            UE_LOG(LogTemp, Error, TEXT("Missing source mesh geometry at %s"), *Path);
             return false;
         }
         Meshes.Add(Mesh);
     }
+    return true;
+}
+
+bool SculptWardrobe()
+{
+    TArray<USkeletalMesh*> Meshes;
+    if (!CollectWardrobeMeshes(Meshes)) return false;
+    for (const USkeletalMesh* Mesh : Meshes)
+        if (!Mesh->GetMorphTargets().IsEmpty() && !Mesh->GetPackage()->GetMetaData().HasValue(Mesh, SculptVersion))
+            return false;
     for (USkeletalMesh* Mesh : Meshes)
         if (!SaveSculpt(*Mesh)) return false;
     UE_LOG(LogTemp, Display, TEXT("Grand City sculpt verified on %d outfits."), Meshes.Num());
     return true;
 }
+
+// The wardrobe shares hm08 skin UVs. Transfer only matching anatomical vertices
+// so apparel-specific source vertex order and UV seams can vary freely.
+const FName ExpressionNames[] = {TEXT("EveningBlink"), TEXT("EveningSmile"), TEXT("EveningHandL"), TEXT("EveningHandR")};
+
+struct FExpressionVertex
+{
+    int32 Shape;
+    FVector3f Neutral;
+    FVector3f Delta;
+};
+
+FIntPoint ChartKey(FVector2f UV)
+{
+    return {FMath::RoundToInt(UV.X*10000.f), FMath::RoundToInt(UV.Y*10000.f)};
+}
+
+bool BakeExpressions(USkeletalMesh& Mesh, const TMultiMap<FIntPoint,FExpressionVertex>& Rows)
+{
+    for (int32 LOD=0; LOD<Mesh.GetAllSourceModels().Num(); ++LOD)
+    {
+        FMeshDescription* Geometry=Mesh.GetMeshDescription(LOD);
+        if (!Geometry) continue;
+        FSkeletalMeshAttributes Attr(*Geometry);
+        TArray<TVertexAttributesRef<FVector3f>> Offsets;
+        for (FName Name : ExpressionNames)
+        {
+            if (!Attr.HasMorphTargetPositionsAttribute(Name) && !Attr.RegisterMorphTargetAttribute(Name,false)) return false;
+            Offsets.Add(Attr.GetVertexMorphPositionDelta(Name));
+        }
+        const auto UV=Attr.GetVertexInstanceUVs();
+        const auto Slots=Attr.GetPolygonGroupMaterialSlotNames();
+        const auto Positions=Geometry->GetVertexPositions();
+        int32 Counts[4]={};
+        for (const FVertexID Vertex : Geometry->Vertices().GetElementIDs())
+            for (auto& Target : Offsets) Target[Vertex]=FVector3f::ZeroVector;
+        for (const FTriangleID Tri : Geometry->Triangles().GetElementIDs())
+        {
+            const FName Slot=Slots[Geometry->GetTrianglePolygonGroup(Tri)];
+            if (Slot!=TEXT("skin") && Slot!=TEXT("lips")) continue;
+            for (const FVertexInstanceID Corner : Geometry->GetTriangleVertexInstances(Tri))
+            {
+                const FVertexID Vertex=Geometry->GetVertexInstanceVertex(Corner);
+                for (auto It=Rows.CreateConstKeyIterator(ChartKey(UV.Get(Corner,0))); It; ++It)
+                {
+                    const auto& Row=It.Value();
+                    if (FVector3f::DistSquared(Positions[Vertex],Row.Neutral)>36.f) continue;
+                    auto& Value=Offsets[Row.Shape][Vertex];
+                    if (Value.IsNearlyZero()) ++Counts[Row.Shape];
+                    Value=Row.Delta;
+                }
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("Evening shapes %s LOD%d: lids=%d smile=%d left=%d right=%d"),
+            *Mesh.GetName(),LOD,Counts[0],Counts[1],Counts[2],Counts[3]);
+        for (int32 Count : Counts) if (Count<15) return false;
+        if (!Mesh.CommitMeshDescription(LOD)) return false;
+    }
+    Mesh.Build();
+    FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
+    for (FName Name : ExpressionNames) if (!Mesh.FindMorphTarget(Name)) return false;
+    UPackage* Package=Mesh.GetPackage();
+    FSavePackageArgs Args;
+    Args.TopLevelFlags=RF_Public|RF_Standalone;
+    const FString File=FPackageName::LongPackageNameToFilename(Package->GetName(),FPackageName::GetAssetPackageExtension());
+    return UPackage::SavePackage(Package,&Mesh,*File,Args);
+}
+
+void BuildEveningShapes(const TArray<FString>& Args)
+{
+    TArray<FString> Lines;
+    TArray<USkeletalMesh*> Meshes;
+    if (Args.Num()!=1 || !FFileHelper::LoadFileToStringArray(Lines,*Args[0]) || !CollectWardrobeMeshes(Meshes))
+    {
+        UE_LOG(LogTemp,Error,TEXT("Expected the table written by make-evening-expressions.py"));
+        return;
+    }
+    TMultiMap<FIntPoint,FExpressionVertex> Rows;
+    for (const FString& Line : Lines)
+    {
+        TArray<FString> V;
+        Line.ParseIntoArrayWS(V);
+        const int32 Index=V.IsEmpty() ? INDEX_NONE : MakeArrayView(ExpressionNames).IndexOfByKey(FName(*V[0]));
+        if (V.Num()!=9 || Index==INDEX_NONE) { UE_LOG(LogTemp,Error,TEXT("Invalid expression vertex")); return; }
+        const auto Number=[&](int32 I){ return FCString::Atof(*V[I]); };
+        Rows.Add(ChartKey({Number(1),Number(2)}), {Index,{Number(3),Number(4),Number(5)},{Number(6),Number(7),Number(8)}});
+    }
+    for (USkeletalMesh* Mesh : Meshes)
+        if (!BakeExpressions(*Mesh,Rows)) { UE_LOG(LogTemp,Error,TEXT("Failed to bake expressions on %s"),*Mesh->GetName()); return; }
+    UE_LOG(LogTemp,Display,TEXT("Grand City evening expressions saved on %d wardrobe meshes"),Meshes.Num());
+}
+
+FAutoConsoleCommand AuthorExpressions(TEXT("Sabarmati.BuildEveningExpressions"),
+    TEXT("Bake native eyelid, smile and relaxed-hand morph targets into the resident wardrobe."),
+    FConsoleCommandWithArgsDelegate::CreateStatic(&BuildEveningShapes));
 
 FAutoConsoleCommand AuthorResidentSculpts(TEXT("Sabarmati.BuildResidentSculpts"),
     TEXT("Bake the two resident sculpts into their fitted wardrobe meshes."),

@@ -51,3 +51,7 @@ python3 Scripts/sculpt-resident-face.py /path/to/base.obj neutral/SK_RiverTailor
 ## Playable face and torso sculpts
 
 After importing fresh fitted outfits, run `Sabarmati.BuildResidentSculpts` in the Unreal Editor console. The editor command shapes the jaw, cheeks, chin, nose, shoulders and rib cage for each resident on all sixteen fitted upper-body meshes. It writes the positions and shading frames into each mesh's native source geometry and rebuilds its render data. The package metadata records the applied sculpt so rerunning the command can also process newly imported outfits.
+
+## Evening expressions
+
+Run `python3 Scripts/make-evening-expressions.py /path/to/hm08/base.obj /tmp/evening-shapes.txt` with NumPy installed. In the Unreal Editor console run `Sabarmati.BuildEveningExpressions /tmp/evening-shapes.txt`. This transfers the original eyelid, lip-corner and finger poses by the shared skin UVs to each fitted outfit, preserving the wardrobe skeleton. The generated table is an intermediate authoring file. The game uses the baked Unreal morph targets offline.

@@ -6,7 +6,7 @@ public class SabarmatiPrototype : ModuleRules
     {
         if (Target.Platform == UnrealTargetPlatform.Mac) PublicFrameworks.Add("Foundation");
         if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new[] {
-            "AssetRegistry", "MeshDescription", "StaticMeshDescription"
+            "AssetRegistry", "MeshDescription", "StaticMeshDescription", "SkeletalMeshDescription"
         });
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {

@@ -78,6 +78,7 @@ material = get_or_create(f"M_{skin_name}", ue.Material, ue.MaterialFactoryNew())
 material.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
 material.set_editor_property("subsurface_profile", profile)
 material.set_editor_property("used_with_skeletal_mesh", True)
+material.set_editor_property("used_with_morph_targets", True)
 edit.delete_all_material_expressions(material)
 
 
