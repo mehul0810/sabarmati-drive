@@ -25,6 +25,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace RiverfrontFittingUI
@@ -750,6 +751,108 @@ private:
         return FReply::Handled();
     }
 };
+
+class SRiverfrontPartnerMenu final : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SRiverfrontPartnerMenu) {}
+        SLATE_EVENT(FRiverfrontPartnerChoice, OnChoice)
+        SLATE_EVENT(FSimpleDelegate, OnClose)
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments& Args, const FString& Name, int32 Connection, int32 SharedActivities,
+        bool bFollowing, bool bCanInvite)
+    {
+        OnChoice = Args._OnChoice;
+        OnClose = Args._OnClose;
+        FProgressBarStyle Style = FCoreStyle::Get().GetWidgetStyle<FProgressBarStyle>("ProgressBar");
+        Style.SetBackgroundImage(FSlateRoundedBoxBrush(Row, 1.f));
+        Style.SetFillImage(FSlateRoundedBoxBrush(Amber, 1.f));
+        ConnectionStyle = MoveTemp(Style);
+        ButtonStyle = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+        ButtonStyle.SetNormal(FSlateRoundedBoxBrush(Row, 1.f))
+            .SetHovered(FSlateRoundedBoxBrush(Row, 1.f, Amber, 1.f))
+            .SetPressed(FSlateRoundedBoxBrush(Row, 1.f, Paper, 1.f));
+
+        TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [ Label(Copy(TEXT("PARTNER")), 10, Amber, true) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)
+            [ Label(Copy(Name), 30, Paper, true) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [
+                SNew(STextBlock).Tag(TEXT("PartnerConnection")).ColorAndOpacity(Paper)
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+                    .Text(Copy(FString::Printf(TEXT("%d%% connection"), Connection)))
+            ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+            [
+                SNew(SBox).HeightOverride(4.f)
+                [
+                    SNew(SProgressBar).Style(&ConnectionStyle)
+                    .Percent(FMath::Clamp(Connection / 100.f, 0.f, 1.f))
+                    .FillColorAndOpacity(FLinearColor::White).BorderPadding(FVector2D::ZeroVector)
+                ]
+            ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,13)
+            [ Label(Copy(FString::Printf(TEXT("%d shared %s"), SharedActivities, SharedActivities == 1 ? TEXT("activity") : TEXT("activities"))), 12, Muted) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Talk"), TEXT("PartnerTalk"), ERiverfrontPartnerAction::Talk) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [
+                bFollowing ? Action(TEXT("Wait here"), TEXT("PartnerWait"), ERiverfrontPartnerAction::Wait)
+                    : Action(TEXT("Walk together"), TEXT("PartnerWalk"), ERiverfrontPartnerAction::Walk)
+            ];
+        if (bCanInvite)
+            Body->AddSlot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Go for chai"), TEXT("PartnerChai"), ERiverfrontPartnerAction::Chai) ];
+        Body->AddSlot().AutoHeight().HAlign(HAlign_Right)
+        [
+            SNew(SButton).Tag(TEXT("PartnerBack")).ButtonStyle(&ButtonStyle).ContentPadding(FMargin(10, 6))
+            .OnClicked(this, &SRiverfrontPartnerMenu::Close)
+            [ Label(Copy(TEXT("Esc   Back")), 11, Muted) ]
+        ];
+
+        ChildSlot
+        [
+            SNew(SOverlay)
+            + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(0,12,22,12))
+            [
+                SNew(SBox).Tag(TEXT("PartnerPanel")).WidthOverride(292.f)
+                [
+                    SNew(SBorder).BorderImage(&PanelBrush).BorderBackgroundColor(Panel).Padding(FMargin(16))
+                    [ Body ]
+                ]
+            ]
+        ];
+    }
+
+    bool SupportsKeyboardFocus() const override { return true; }
+    FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override
+    {
+        if (Key.GetKey() == EKeys::Escape || Key.GetKey() == EKeys::Gamepad_FaceButton_Right) return Close();
+        return SCompoundWidget::OnPreviewKeyDown(Geometry, Key);
+    }
+
+private:
+    TSharedRef<SWidget> Action(const TCHAR* Text, FName Tag, ERiverfrontPartnerAction Choice)
+    {
+        return SNew(SButton).Tag(Tag).ButtonStyle(&ButtonStyle).ContentPadding(FMargin(10, 9))
+            .OnClicked_Lambda([this, Choice] { OnChoice.ExecuteIfBound(Choice); return FReply::Handled(); })
+            [ Label(Copy(Text), 14, Paper) ];
+    }
+
+    FReply Close()
+    {
+        OnClose.ExecuteIfBound();
+        return FReply::Handled();
+    }
+
+    FProgressBarStyle ConnectionStyle;
+    FButtonStyle ButtonStyle;
+    FRiverfrontPartnerChoice OnChoice;
+    FSimpleDelegate OnClose;
+};
 }
 
 TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Page, const FString& ProfileSlot,
@@ -757,4 +860,11 @@ TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Pa
 {
     return SNew(RiverfrontFittingUI::SRiverfrontLifeMenu,Page,ProfileSlot,MoveTemp(OnChanged),MoveTemp(OnClose))
         .AudioWorld(&World);
+}
+
+TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connection, int32 SharedActivities,
+    bool bFollowing, bool bCanInvite, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
+{
+    return SNew(RiverfrontFittingUI::SRiverfrontPartnerMenu, Name, Connection, SharedActivities, bFollowing, bCanInvite)
+        .OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
 }

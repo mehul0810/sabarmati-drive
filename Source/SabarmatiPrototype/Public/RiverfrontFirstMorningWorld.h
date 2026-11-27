@@ -11,6 +11,7 @@ struct FRiverfrontFirstMorningWorld
     static FVector HomeStart();
     static void CoverSleeper(ARiverfrontWorld& World,bool Occupied);
     static FVector Bedside();
+    static FVector PartnerAtHome();
     static FVector Pillow();
     static FVector WardrobePoint();
     static FVector MirrorCentre();

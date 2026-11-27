@@ -99,6 +99,7 @@ void ARiverfrontPlayerController::BeginLifeSession()
     }
     Walker->GetCharacterMovement()->StopMovementImmediately();
     SetControlRotation(FRotator(-9, Walker->GetActorRotation().Yaw, 0));
+    if (!bCity) SetUpPartner(*Profile);
     if (bParcelInHand) PointToChai();
     if (bReturnHome)
         Notice(TEXT("Flat 2B  ·  Kesar Apartments"));
@@ -153,6 +154,7 @@ void ARiverfrontPlayerController::RefreshLifeAppearance()
         if (const auto* Profile = RiverfrontLife::Load(ProfileSlot))
         {
             Walker->ApplyProfileAppearance(*Profile);
+            if (!bCitySites) SetUpPartner(*Profile);
             Walker->PoseHeldWardrobeItem();
             RefreshWardrobeMirror();
         }
@@ -258,13 +260,17 @@ void ARiverfrontPlayerController::OpenLifeMenu(ERiverfrontLifeMenu Page)
         PrepareFittingCamera();
     if (LifeCamera.IsValid())
         if (auto* Walker=Cast<ARiverfrontCharacter>(GetPawn())) Walker->PoseHeldWardrobeItem();
+    ShowLifeOverlay(MakeRiverfrontLifeMenu(*GetWorld(), Page, ProfileSlot,
+        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::RefreshLifeAppearance),
+        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::CloseLifeMenu)));
+}
+
+void ARiverfrontPlayerController::ShowLifeOverlay(TSharedRef<SWidget> Menu)
+{
     Screen = EScreen::Life;
     SetPause(true);
     FlushPressedKeys();
     bShowMouseCursor = true;
-    TSharedRef<SWidget> Menu = MakeRiverfrontLifeMenu(*GetWorld(), Page, ProfileSlot,
-        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::RefreshLifeAppearance),
-        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::CloseLifeMenu));
     Overlay = Menu;
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu, 20);
     FInputModeUIOnly Input;

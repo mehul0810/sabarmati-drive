@@ -324,6 +324,7 @@ void FRiverfrontFirstMorningWorld::CoverSleeper(ARiverfrontWorld& World,bool Occ
 
 FVector FRiverfrontFirstMorningWorld::HomeStart() { return Bedside(); }
 FVector FRiverfrontFirstMorningWorld::Bedside() { return At(-94,580,Upper+95); }
+FVector FRiverfrontFirstMorningWorld::PartnerAtHome() { return At(33,461,Upper+95); }
 FVector FRiverfrontFirstMorningWorld::Pillow() { return At(-180,648,Upper+72); }
 FVector FRiverfrontFirstMorningWorld::MirrorCentre() { return At(174,646.8,Upper+115); }
 FVector2D FRiverfrontFirstMorningWorld::MirrorSize() { return FVector2D(88,180); }

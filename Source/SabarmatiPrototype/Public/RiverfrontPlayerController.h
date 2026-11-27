@@ -10,9 +10,11 @@ class FReply;
 class ACameraActor;
 class ALevelSequenceActor;
 enum class ERiverfrontLifeMenu : uint8;
+enum class ERiverfrontPartnerAction : uint8;
 enum class EFittingView : uint8 { Full, Face, Tailoring, Trousers, Feet };
 class ARiverfrontWorld;
 class ARiverfrontPedestrian;
+class ARiverfrontPartner;
 
 enum class ERiverSiteKind : uint8 { Visit, Tea, Print, Service, Wardrobe, ClothesShop, FittingRoom };
 struct FRiverSite
@@ -96,7 +98,7 @@ private:
     float BestTrial=0.f;
     double TrialStart=0., MessageUntil=0.;
     FString InteractionMessage;
-    enum class EInteraction : uint8 { None, Bed, Place, Pedestrian, ParkedCar, Traffic };
+    enum class EInteraction : uint8 { None, Bed, Place, Partner, Pedestrian, ParkedCar, Traffic };
     struct FInteractionTarget
     {
         EInteraction Kind = EInteraction::None;
@@ -125,6 +127,7 @@ private:
     void CommitLifeCheckpoint(const FVector& Location, float Yaw);
     void OpenWallet();
     void OpenLifeMenu(ERiverfrontLifeMenu Page);
+    void ShowLifeOverlay(TSharedRef<SWidget> Menu);
     void CloseLifeMenu();
     void RefreshLifeAppearance();
     void PrepareFittingCamera();
@@ -138,6 +141,17 @@ private:
     void PointToChai();
     void GreetCompanion(ARiverfrontPedestrian& Person);
     TArray<TWeakObjectPtr<ARiverfrontPedestrian>> Neighbours;
+    void SetUpPartner(const class URiverfrontLocalProfile& Profile);
+    void OpenPartnerMenu();
+    void ClosePartnerMenu();
+    void ChoosePartnerAction(ERiverfrontPartnerAction Action);
+    void UpdatePartnerActivity();
+    bool RecordPartnerActivity(const FString& Feedback);
+    bool FinishPartnerTea(const FRiverSite& Site);
+    TWeakObjectPtr<ARiverfrontPartner> Partner;
+    TWeakObjectPtr<ACameraActor> PartnerCamera;
+    bool bPartnerFollowing = false;
+    bool bPartnerTeaPlanned = false;
     bool HasLifeCheckpoint() const;
     bool bLifeActive = false;
     bool bParcelInHand = false;
@@ -169,6 +183,7 @@ private:
     void ApplyGraphicsPreset(int32 Quality, bool bSave);
 #if !UE_BUILD_SHIPPING
     void RunMorningReview();
+    void RunPartnerReview(bool bContinue, const FString& Folder);
     void RunAwarenessReview();
     void RunErrandReview();
     void RunTrafficFlowReview();

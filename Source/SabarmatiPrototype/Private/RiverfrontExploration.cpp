@@ -5,6 +5,7 @@
 #include "RiverfrontFirstMorningWorld.h"
 #include "RiverfrontGameMode.h"
 #include "RiverfrontPedestrian.h"
+#include "RiverfrontPartner.h"
 #include "RiverfrontTraffic.h"
 #include "RiverfrontCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -109,11 +110,16 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
         if (!bAtPlace && !bDriving && Alignment<.29) return;
         const double Score=(bAtPlace || bDriving ? .87 : Alignment)-.42*FMath::Min(Range/Reach,1.)
             +(bRecent && ShownInteraction.Matches(Candidate) ? .08 : 0.);
-        if (Score<=BestScore) return;
+        // Standing on a location marker keeps its prompt available in any direction.
+        // A direct look at the partner should still allow a conversation there.
+        const bool bAimedAtPartner = Candidate.Kind==EInteraction::Partner && Alignment>=.96
+            && (Best.Kind==EInteraction::Bed || Best.Kind==EInteraction::Place)
+            && FVector::DistSquared2D(Origin, Best.Anchor)<=FMath::Square(38.);
+        if (Score<=BestScore && !bAimedAtPartner) return;
         FCollisionQueryParams Sight(SCENE_QUERY_STAT(RiverfrontInteractionSight),false,Pawn);
         if (const auto* Actor=Candidate.Actor.Get()) Sight.AddIgnoredActor(Actor);
         if (GetWorld()->LineTraceTestByChannel(Eye,Candidate.Anchor,ECC_Visibility,Sight)) return;
-        BestScore=Score;
+        BestScore=FMath::Max(Score,BestScore);
         Best=MoveTemp(Candidate);
     };
     if (CanRestAtBed()) Consider({EInteraction::Bed,nullptr,INDEX_NONE,FRiverfrontFirstMorningWorld::Bedside()+FVector(0,0,36)},105.,true);
@@ -125,6 +131,9 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
     }
     if (Walker)
     {
+        if (auto* Person = Partner.Get(); Person &&
+            FVector::DistSquared(Origin, Person->GetActorLocation()) < FMath::Square(210.))
+            Consider({EInteraction::Partner, Person, INDEX_NONE, Person->GetActorLocation()+FVector(0,0,49)}, 210., false);
         for (const auto& Neighbour : Neighbours)
             if (auto* Person=Neighbour.Get(); Person && !Person->IsHidden()
                 && FVector::DistSquared(Origin,Person->GetActorLocation()+FVector(0,0,90))<FMath::Square(170.))
@@ -177,6 +186,7 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
             if (Site->Kind==ERiverSiteKind::Wardrobe) Prompt.Anchor=FRiverfrontFirstMorningWorld::MirrorCentre();
             if (Site->Kind==ERiverSiteKind::FittingRoom) Prompt.Anchor=FRiverfrontFirstMorningWorld::ShopMirrorCentre();
             if (!bCitySites && bParcelInHand && Site->Kind==ERiverSiteKind::Tea) Prompt.Action=TEXT("Deliver the print order");
+            else if (bPartnerTeaPlanned && Site->Kind==ERiverSiteKind::Tea) Prompt.Action=TEXT("Share chai");
             if (!bCitySites && bLifeActive && !bParcelInHand && !bParcelDelivered && Site->Kind==ERiverSiteKind::Print)
                 Prompt.Action=TEXT("Pick up the print order");
             if (const auto* Car=Cast<ARiverfrontCar>(GetPawn()))
@@ -189,6 +199,13 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
                     Prompt.Binding=NAME_None;
                 }
             }
+        }
+        break;
+    case EInteraction::Partner:
+        if (const auto* Person=Cast<ARiverfrontPartner>(Target.Actor.Get()))
+        {
+            Prompt.Subject=Person->PartnerName();
+            Prompt.Action=TEXT("Spend time together");
         }
         break;
     case EInteraction::Pedestrian:
@@ -268,6 +285,7 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
         return;
     }
     if (Target.Kind==EInteraction::Bed) { PlayWakeup(); return; }
+    if (Target.Kind==EInteraction::Partner) { OpenPartnerMenu(); return; }
     if (Target.Kind==EInteraction::Pedestrian)
     {
         if (auto* Person=Cast<ARiverfrontPedestrian>(Target.Actor.Get())) GreetCompanion(*Person);
@@ -294,6 +312,7 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
     const bool Saved=!New || SaveExploration();
     if (!Saved) Visited.Remove(Site.Id);
     if (Saved && UpdatePrintDelivery(Site.Kind)) return;
+    if (Saved && Site.Kind==ERiverSiteKind::Tea && FinishPartnerTea(Site)) return;
     Notice(Saved?Site.Discovery:TEXT("This visit could not be saved to the local profile."));
 }
 void ARiverfrontPlayerController::CycleDestination()
@@ -348,6 +367,7 @@ void ARiverfrontPlayerController::ToggleChallenge()
 void ARiverfrontPlayerController::PlayerTick(float DeltaSeconds)
 {
     Super::PlayerTick(DeltaSeconds);
+    if (!IsShowingMenu()) UpdatePartnerActivity();
     if (IsShowingMenu() || !Checkpoints.IsValidIndex(NextCheckpoint)) return;
     const auto* Car=Cast<ARiverfrontCar>(GetPawn());
     if (!Car) { NextCheckpoint=INDEX_NONE; Notice(TEXT("River run ended when you left the car.")); return; }

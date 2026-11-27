@@ -10,6 +10,7 @@
 #include "RiverfrontLifeProfile.h"
 #include "RiverfrontLocalProfile.h"
 #include "RiverfrontPedestrian.h"
+#include "RiverfrontPartner.h"
 #include "RiverfrontResidentAppearance.h"
 #include "RiverfrontWorld.h"
 #include "RiverfrontTraffic.h"
@@ -253,6 +254,11 @@ void ARiverfrontPlayerController::RunMorningReview()
     {
         UE_LOG(LogTemp,Error,TEXT("Morning review failed initial save or folder check: %s, continue=%d, profile=%d"),*Folder,bContinue,HasLocalProfile());
         FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPartnerReview")))
+    {
+        RunPartnerReview(bContinue, Folder);
         return;
     }
 
@@ -1943,6 +1949,177 @@ void ARiverfrontPlayerController::RunMorningReview()
             }
             }
             return true;
+        }));
+}
+
+void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString& Folder)
+{
+    struct FReview
+    {
+        enum class EStep { Start, Home, Wardrobe, Invite, Street, Chai, Wait } Step = EStep::Start;
+        TArray<FVector> Route;
+        int32 Leg = 0;
+        double ReadyAt = FPlatformTime::Seconds() + .6;
+        double Deadline = FPlatformTime::Seconds() + 105.;
+        TWeakObjectPtr<ARiverfrontPartner> Original;
+    };
+    using EStep = FReview::EStep;
+    auto Review = MakeShared<FReview>();
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+        [this, Review, bContinue, Folder](float)
+        {
+            auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
+            auto* Person = Partner.Get();
+            const auto Fail = [&](const TCHAR* Text)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Grand City partner review failed: %s stage=%d leg=%d player=%s partner=%s prompt=%s"),
+                    Text, int32(Review->Step), Review->Leg, Walker ? *Walker->GetActorLocation().ToCompactString() : TEXT("none"),
+                    Person ? *Person->GetActorLocation().ToCompactString() : TEXT("none"), *PlacePrompt());
+                FPlatformMisc::RequestExitWithStatus(false, 1);
+                return false;
+            };
+            const double Now = FPlatformTime::Seconds();
+            if (!Walker || Now > Review->Deadline) return Fail(TEXT("player or route timed out"));
+            if (Now < Review->ReadyAt) return true;
+
+            const auto WalkTo = [&](const FVector& Goal)
+            {
+                const FVector Delta = Goal - Walker->GetActorLocation();
+                if (Delta.Size2D() <= 24.)
+                {
+                    Walker->GetCharacterMovement()->StopMovementImmediately();
+                    return true;
+                }
+                SetControlRotation(FRotator(-8., Delta.Rotation().Yaw, 0.));
+                Walker->AddMovementInput(Delta.GetSafeNormal2D(), 1.f);
+                return false;
+            };
+            const auto Focus = [&](const FVector& Point)
+            {
+                SetControlRotation(FRotator(-6., (Point - Walker->GetActorLocation()).Rotation().Yaw, 0.));
+                return UpdateInteractionPrompt();
+            };
+            const auto InteractKey = [&]
+            {
+                auto* View = GetWorld()->GetGameViewport()->Viewport;
+                for (const auto Event : {IE_Pressed, IE_Released})
+                    InputKey(FInputKeyEventArgs(View, FInputDeviceId::CreateFromInternalId(0), EKeys::E, Event, FPlatformTime::Cycles64()));
+                ProcessPlayerInput(0.f, IsPaused());
+            };
+            const auto OpenPartner = [&]
+            {
+                if (Focus(Person->GetActorLocation()).Subject != Person->PartnerName()) return false;
+                InteractKey();
+                const auto Text = FindMorningControl(Overlay, TEXT("PartnerConnection"));
+                return Text && StaticCastSharedPtr<STextBlock>(Text)->GetText().ToString() == TEXT("100% connection");
+            };
+            switch (Review->Step)
+            {
+            case EStep::Start:
+                if (!HasLocalProfile())
+                {
+                    auto Name = FindMorningControl(Overlay, TEXT("MorningName"));
+                    if (bContinue || !Name) return Fail(TEXT("isolated profile name field"));
+                    StaticCastSharedPtr<SEditableTextBox>(Name)->SetText(FText::FromString(TEXT("Partner Playtest")));
+                    if (!PressMorningButton(Overlay, TEXT("MorningCreateProfile")) || !HasLocalProfile())
+                        return Fail(TEXT("create isolated profile"));
+                    Review->ReadyAt = Now + .3;
+                    return true;
+                }
+                if (!PressMorningButton(Overlay, TEXT("MorningStart"))) return Fail(TEXT("Start or Continue button"));
+                Review->Step = EStep::Home;
+                return true;
+            case EStep::Home:
+                if (bWaking || !Walker->GetCharacterMovement()->IsMovingOnGround()) return true;
+                if (!Person) return Fail(TEXT("partner missing in Flat 2B"));
+                if (bContinue)
+                {
+                    const auto* Saved = RiverfrontLife::Load(ProfileSlot);
+                    if (!Saved || Saved->PartnerConnection != 100 || Saved->SharedPartnerActivities != 3 ||
+                        Person->GetAvatarGender() != ERiverfrontGender::Male ||
+                        !WearingResidentBody(*Walker, ERiverfrontGender::Female))
+                        return Fail(TEXT("cold continue profile"));
+                    UE_LOG(LogTemp, Display, TEXT("Grand City partner cold continue passed: connection=100 activities=3."));
+                    FPlatformMisc::RequestExitWithStatus(false, 0);
+                    return false;
+                }
+                if (Person->GetAvatarGender() != ERiverfrontGender::Female || !Person->GetAvatarMesh()->GetSkeletalMeshAsset() ||
+                    !OpenPartner()) return Fail(TEXT("female partner appearance, interaction key and 100% connection"));
+                FScreenshotRequest::RequestScreenshot(Folder / TEXT("partner-at-home.png"), true, false, false, FIntRect(), true);
+                Review->Original = Person;
+                Review->Step = EStep::Wardrobe;
+                return true;
+            case EStep::Wardrobe:
+                if (FScreenshotRequest::IsScreenshotRequested()) return true;
+                if (FindMorningControl(Overlay, TEXT("PartnerTalk")))
+                {
+                    if (!PressMorningButton(Overlay, TEXT("PartnerTalk"))) return Fail(TEXT("conversation button"));
+                    if (const auto* Saved = RiverfrontLife::Load(ProfileSlot); !Saved || Saved->SharedPartnerActivities != 1)
+                        return Fail(TEXT("record shared conversation"));
+                }
+                if (!WalkTo(FRiverfrontFirstMorningWorld::WardrobePoint())) return true;
+                Focus(FRiverfrontFirstMorningWorld::MirrorCentre());
+                InteractKey();
+                if (!PressMorningButton(Overlay, TEXT("LifeGenderFemale")) || !PressMorningButton(Overlay, TEXT("LifeClose")))
+                    return Fail(TEXT("switch primary avatar via wardrobe"));
+                Review->Step = EStep::Invite;
+                return true;
+            case EStep::Invite:
+            {
+                if (!Person || Review->Original.Get() != Person || Person->GetAvatarGender() != ERiverfrontGender::Male ||
+                    !WearingResidentBody(*Walker, ERiverfrontGender::Female)) return Fail(TEXT("opposite gender after wardrobe change"));
+                const FVector Wardrobe = FRiverfrontFirstMorningWorld::WardrobePoint();
+                const FVector Meet = Wardrobe + (Person->GetActorLocation() - Wardrobe).GetSafeNormal2D() * 78.;
+                if (!WalkTo(Meet)) return true;
+                if (!OpenPartner() ||
+                    !PressMorningButton(Overlay, TEXT("PartnerChai")) || !Person->IsFollowing() ||
+                    !Destination() || Destination()->Kind != ERiverSiteKind::Tea)
+                    return Fail(TEXT("chai invite"));
+                Review->Route = FRiverfrontFirstMorningWorld::ExitRoute();
+                Review->Route.SetNum(9);
+                Review->Leg = 1;
+                Review->Step = EStep::Street;
+                return true;
+            }
+            case EStep::Street:
+            case EStep::Chai:
+                if (!Person || !Person->IsFollowing()) return Fail(TEXT("partner stopped following"));
+                if (Review->Route.IsValidIndex(Review->Leg))
+                {
+                    if (WalkTo(Review->Route[Review->Leg])) ++Review->Leg;
+                    return true;
+                }
+                if (FVector::Dist(Person->GetActorLocation(), Walker->GetActorLocation()) > 210.) return true;
+                if (Review->Step == EStep::Street)
+                {
+                    const auto* Saved = RiverfrontLife::Load(ProfileSlot);
+                    TActorIterator<ARiverfrontWorld> World(GetWorld());
+                    if (!World || !Saved || Saved->SharedPartnerActivities != 2 || Person->GetActorLocation().Z > 138.)
+                        return Fail(TEXT("stairs, street landing and shared walk saved"));
+                    const auto& TeaRoute = World->GetShopVisit(true);
+                    if (TeaRoute.Num() < 3) return Fail(TEXT("missing tea shop approach"));
+                    FVector Street = FRiverfrontFirstMorningWorld::StreetPoint() - FVector(0, 230, 0);
+                    Review->Route = {Street, FVector(TeaRoute[0].X, Street.Y, Street.Z)};
+                    for (const FVector& Step : TeaRoute) Review->Route.Add(Step + FVector(0,0,92.));
+                    Review->Leg = 0;
+                    Review->Step = EStep::Chai;
+                    return true;
+                }
+                if (Focus(Destination()->Point + FVector(0, 60, 0)).Action != TEXT("Share chai")) return Fail(TEXT("chai counter interaction"));
+                InteractKey();
+                if (const auto* Saved = RiverfrontLife::Load(ProfileSlot); !Saved || Saved->SharedPartnerActivities != 3)
+                    return Fail(TEXT("save chai date with partner at counter"));
+                Review->Step = EStep::Wait;
+                return true;
+            case EStep::Wait:
+                if (!Person || !OpenPartner() || !PressMorningButton(Overlay, TEXT("PartnerWait")) || Person->IsFollowing())
+                    return Fail(TEXT("ask partner to wait"));
+                SaveLifeCheckpoint();
+                UE_LOG(LogTemp, Display, TEXT("Grand City partner review passed: opposite gender, 100%% connection, walk down the stairs, chai date, and wait."));
+                FPlatformMisc::RequestExitWithStatus(false, 0);
+                return false;
+            }
+            return false;
         }));
 }
 #endif
