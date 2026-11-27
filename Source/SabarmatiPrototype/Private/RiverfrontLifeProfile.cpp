@@ -29,6 +29,20 @@ UE::FPlatformSystemWideMutex LockWriter()
 }
 const FName StarterOutfit(TEXT("cotton-sand"));
 
+FName& GarmentInSlot(URiverfrontLocalProfile& Profile, ERiverfrontWearSlot Slot)
+{
+    switch (Slot)
+    {
+    case ERiverfrontWearSlot::Top: return Profile.EquippedOutfit;
+    case ERiverfrontWearSlot::Bottom: return Profile.EquippedBottom;
+    case ERiverfrontWearSlot::InnerTop: return Profile.EquippedInnerTop;
+    case ERiverfrontWearSlot::InnerBottom: return Profile.EquippedInnerBottom;
+    case ERiverfrontWearSlot::Shoes: return Profile.EquippedShoes;
+    case ERiverfrontWearSlot::Socks: return Profile.EquippedSocks;
+    default: return Profile.EquippedAccessory;
+    }
+}
+
 URiverfrontLocalProfile* Supported(URiverfrontLocalProfile* Profile)
 {
     if (!IsValid(Profile) || URiverfrontLocalProfile::CleanDisplayName(Profile->DisplayName).IsEmpty())
@@ -333,9 +347,64 @@ FText RiverfrontLife::BuyForPartner(const FString& Slot, FName Id, bool bPayFrom
             Profile.LastReceipt = FText::Format(LOCTEXT("PartnerGiftReceipt", "{0} for your partner · ₹{1}"),
                 FText::FromString(Item->Label), Price(Item->PriceRupees)).ToString();
         }
+        if (Profile.bPartnerSleepwear)
+        {
+            auto* Before = PartnerAppearance(Profile);
+            for (const auto SlotType : {ERiverfrontWearSlot::Bottom, ERiverfrontWearSlot::Shoes, ERiverfrontWearSlot::Socks})
+                Profile.PartnerLayers.Add(SlotType, GarmentInSlot(*Before, SlotType));
+        }
         Profile.PartnerTop = Id;
+        Profile.PartnerLayers.Add(ERiverfrontWearSlot::Top, Id);
         Profile.bPartnerSleepwear = false;
         return FText::GetEmpty();
+    });
+}
+
+URiverfrontLocalProfile* RiverfrontLife::PartnerAppearance(const URiverfrontLocalProfile& Player)
+{
+    auto* Look = NewObject<URiverfrontLocalProfile>();
+    const bool bMale = Player.AvatarGender == ERiverfrontGender::Female;
+    Look->AvatarGender = bMale ? ERiverfrontGender::Male : ERiverfrontGender::Female;
+    Look->AppearanceTone = bMale ? TEXT("umber") : TEXT("warm");
+    Look->bCroppedHair = bMale;
+    const FName DayTop = bMale ? TEXT("shirt-indigo") : TEXT("tee-jade");
+    const FName Gift = FittedItem(Player.PartnerTop, Look->AvatarGender);
+    Look->EquippedOutfit = Player.bPartnerSleepwear ? FName(TEXT("tee-ecru")) : Gift.IsNone() ? DayTop : Gift;
+    Look->EquippedBottom = Player.bPartnerSleepwear ? TEXT("shorts-chalk") : TEXT("chino-stone");
+    Look->EquippedShoes = Player.bPartnerSleepwear ? NAME_None : StreetShoes;
+    Look->EquippedSocks = Player.bPartnerSleepwear ? NAME_None : CottonSocks;
+    Look->EquippedInnerTop = bMale ? NAME_None : SportsBra;
+    Look->EquippedInnerBottom = Briefs;
+    Look->OwnedItems = {TEXT("shirt-indigo"), TEXT("tee-jade"), TEXT("tee-ecru"), TEXT("shorts-chalk"), TEXT("chino-stone"), StreetShoes, CottonSocks, Briefs};
+    if (!bMale) Look->OwnedItems.Add(SportsBra);
+    for (FName Id : Player.PartnerOwnedItems) Look->OwnedItems.AddUnique(Id);
+    for (const auto& Layer : Player.PartnerLayers)
+    {
+        const auto* Item = FindItem(Layer.Value);
+        if ((Item && Item->Slot == Layer.Key && Item->Fits(Look->AvatarGender))
+            || Layer.Value.IsNone() || (Layer.Key == ERiverfrontWearSlot::Top && Layer.Value == BaseLayer)
+            || (Layer.Key == ERiverfrontWearSlot::Bottom && Layer.Value == Underwear))
+            GarmentInSlot(*Look, Layer.Key) = Layer.Value;
+    }
+    Look->HeldWardrobeItem = FittedItem(Player.PartnerHeldItem, Look->AvatarGender);
+    return Look;
+}
+
+FText RiverfrontLife::DressPartner(const FString& Slot, EDressingAction Action, FName Id)
+{
+    return Update(Slot, [&](URiverfrontLocalProfile& Player)
+    {
+        auto* Look = PartnerAppearance(Player);
+        const auto* Item = FindItem(Id);
+        if (!Item || !Look->OwnedItems.Contains(Id)) return LOCTEXT("PartnerNotOwned", "This item is not in your partner’s wardrobe.");
+        const FText Error = TryOn(*Look, Action, Id);
+        if (Error.IsEmpty())
+        {
+            Player.PartnerHeldItem = Look->HeldWardrobeItem;
+            if (Action == EDressingAction::TakeOff || Action == EDressingAction::PutOn)
+                Player.PartnerLayers.Add(Item->Slot, GarmentInSlot(*Look, Item->Slot));
+        }
+        return Error;
     });
 }
 
@@ -344,6 +413,9 @@ FText RiverfrontLife::SetPartnerSleepwear(const FString& Slot, bool bSleepwear)
     return Update(Slot, [bSleepwear](URiverfrontLocalProfile& Profile)
     {
         Profile.bPartnerSleepwear = bSleepwear;
+        for (const auto SlotType : {ERiverfrontWearSlot::Top, ERiverfrontWearSlot::Bottom, ERiverfrontWearSlot::Shoes, ERiverfrontWearSlot::Socks})
+            Profile.PartnerLayers.Remove(SlotType);
+        Profile.PartnerHeldItem = NAME_None;
         return FText::GetEmpty();
     });
 }
@@ -388,11 +460,7 @@ FText RiverfrontLife::TryOn(URiverfrontLocalProfile& Profile, EDressingAction Ac
         if (const auto* Cover=FindItem(CoveringItem(Item->Slot,Profile.EquippedOutfit,Profile.EquippedBottom,Profile.EquippedShoes)))
             return FText::Format(LOCTEXT("CoveredLayer","Take off {0} first."),FText::FromString(Cover->Label));
     }
-    FName& Worn=bTop ? Profile.EquippedOutfit : bBottom ? Profile.EquippedBottom :
-        Item->Slot==ERiverfrontWearSlot::InnerTop ? Profile.EquippedInnerTop :
-        Item->Slot==ERiverfrontWearSlot::InnerBottom ? Profile.EquippedInnerBottom :
-        Item->Slot==ERiverfrontWearSlot::Shoes ? Profile.EquippedShoes :
-        Item->Slot==ERiverfrontWearSlot::Socks ? Profile.EquippedSocks : Profile.EquippedAccessory;
+    FName& Worn=GarmentInSlot(Profile,Item->Slot);
     if (bTop && Worn.IsNone()) Worn=StarterOutfit;
     const FName Empty=bTop ? BaseLayer : bBottom ? Underwear : NAME_None;
     const bool bSlotEmpty=Worn==Empty || (Item->Slot==ERiverfrontWearSlot::InnerTop && FittedItem(Worn,Profile.AvatarGender).IsNone());
@@ -461,6 +529,8 @@ FText RiverfrontLife::SetAvatarGender(const FString& Slot, ERiverfrontGender Gen
     {
         Profile.AvatarGender = Gender;
         Profile.HeldWardrobeItem=FittedItem(Profile.HeldWardrobeItem,Gender);
+        const auto PartnerGender = Gender==ERiverfrontGender::Female ? ERiverfrontGender::Male : ERiverfrontGender::Female;
+        Profile.PartnerHeldItem=FittedItem(Profile.PartnerHeldItem,PartnerGender);
         return FText::GetEmpty();
     });
 }

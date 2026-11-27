@@ -11,7 +11,7 @@
 
 namespace
 {
-ACameraActor* FrameConversation(UWorld& World, const AActor& Player, const AActor& Partner)
+ACameraActor* FrameConversation(UWorld& World, const AActor& Player, const AActor& Partner, bool bFullLength = false)
 {
     const FVector Centre = (Player.GetActorLocation() + Partner.GetActorLocation()) * .5 + FVector(0, 0, 28.);
     const FVector Across = (Partner.GetActorLocation() - Player.GetActorLocation()).GetSafeNormal2D();
@@ -20,12 +20,12 @@ ACameraActor* FrameConversation(UWorld& World, const AActor& Player, const AActo
     Query.AddIgnoredActor(&Partner);
     for (double Sign : {-1., 1.})
     {
-        const FVector Eye = Centre + Side * (246. * Sign) - Across * 86. + FVector(0, 0, 39.);
+        const FVector Eye = Centre + Side * ((bFullLength ? 330. : 246.) * Sign) - Across * 86. + FVector(0, 0, 39.);
         FHitResult Hit;
         if (World.SweepSingleByChannel(Hit, Centre, Eye, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(12.), Query))
             continue;
         const FVector ScreenRight = FVector::CrossProduct(FVector::UpVector, (Centre - Eye).GetSafeNormal2D());
-        if (auto* Camera=World.SpawnActor<ACameraActor>(Eye, (Centre + ScreenRight * 28. - Eye).Rotation()))
+        if (auto* Camera=World.SpawnActor<ACameraActor>(Eye, (Centre + ScreenRight * (bFullLength ? 62. : 28.) - FVector(0,0,bFullLength ? 33. : 0.) - Eye).Rotation()))
         {
             Camera->GetCameraComponent()->SetFieldOfView(62.f);
             return Camera;
@@ -48,7 +48,66 @@ void ARiverfrontPlayerController::SetUpPartner(const URiverfrontLocalProfile& Pr
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
         Partner = GetWorld()->SpawnActor<ARiverfrontPartner>(Home, FRotator(0, Yaw, 0), Spawn);
     }
-    if (auto* Person=Partner.Get()) Person->MatchPlayer(Profile.AvatarGender, Profile.PartnerTop, Profile.bPartnerSleepwear);
+    if (auto* Person=Partner.Get()) Person->ApplyProfileAppearance(*RiverfrontLife::PartnerAppearance(Profile));
+}
+
+void ARiverfrontPlayerController::OpenAssistedWardrobe()
+{
+    if (Screen == EScreen::Life) CloseLifeMenu();
+    auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
+    auto* Person = Partner.Get();
+    if (!Person || !Walker || !(CanAssistPartner(false) || CanAssistPartner(true))) return;
+    const auto* Player = RiverfrontLife::Load(ProfileSlot);
+    if (!Player || !Player->HeldWardrobeItem.IsNone())
+    {
+        Notice(TEXT("Put your own held garment away first."));
+        return;
+    }
+    Person->StopWalk();
+    bPartnerFollowing = bPartnerTeaPlanned = false;
+    const double Facing = (Person->GetActorLocation() - Walker->GetActorLocation()).Rotation().Yaw;
+    Walker->SetActorRotation(FRotator(0,Facing,0));
+    Person->SetActorRotation(FRotator(0,Facing+180.,0));
+    Walker->SetFittingPose(true);
+    Person->SetFittingPose(true);
+    RefreshAssistedWardrobe();
+    if (auto* Camera = FrameConversation(*GetWorld(), *Walker, *Person, true))
+    {
+        PartnerCamera = Camera;
+        SetViewTarget(Camera);
+        if (PlayerCameraManager) PlayerCameraManager->UpdateCamera(0.f);
+    }
+    ShowLifeOverlay(MakeRiverfrontLifeMenu(*GetWorld(), ERiverfrontLifeMenu::Wardrobe, ProfileSlot,
+        FSimpleDelegate::CreateUObject(this,&ThisClass::RefreshAssistedWardrobe),
+        FSimpleDelegate::CreateUObject(this,&ThisClass::CloseAssistedWardrobe), {}, Person));
+}
+
+void ARiverfrontPlayerController::RefreshAssistedWardrobe()
+{
+    const auto* Saved = RiverfrontLife::Load(ProfileSlot);
+    auto* Person = Partner.Get();
+    auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
+    if (!Saved || !Walker || !Person) return;
+    SetUpPartner(*Saved);
+    Person->ShowHeldWardrobeItem(NAME_None);
+    Walker->EndChangingPose();
+    Walker->ShowHeldWardrobeItem(Saved->PartnerHeldItem);
+    Walker->PoseHeldWardrobeItem();
+}
+
+void ARiverfrontPlayerController::CloseAssistedWardrobe()
+{
+    if (auto* Walker = Cast<ARiverfrontCharacter>(GetPawn()))
+    {
+        Walker->ShowHeldWardrobeItem(NAME_None);
+        Walker->SetFittingPose(false);
+    }
+    if (auto* Person = Partner.Get())
+    {
+        Person->SetFittingPose(false);
+        if (const auto* Profile = RiverfrontLife::Load(ProfileSlot)) SetUpPartner(*Profile);
+    }
+    ClosePartnerMenu();
 }
 
 void ARiverfrontPlayerController::OpenPartnerMenu()
@@ -69,9 +128,9 @@ void ARiverfrontPlayerController::OpenPartnerMenu()
     }
     const bool bHasChai = Sites.ContainsByPredicate([](const FRiverSite& Site) { return Site.Kind==ERiverSiteKind::Tea; });
     const FString ReadyLabel = CanAssistPartner(false)
-        ? Profile->bPartnerSleepwear ? TEXT("Help get dressed") : TEXT("Help get ready for bed") : TEXT("");
+        ? Profile->bPartnerSleepwear ? TEXT("Change into the day outfit") : TEXT("Change into the sleep outfit") : TEXT("");
     ShowLifeOverlay(MakeRiverfrontPartnerMenu(Person->PartnerName(), Profile->PartnerConnection,
-        Profile->SharedPartnerActivities, Person->IsFollowing(), bHasChai, ReadyLabel,
+        Profile->SharedPartnerActivities, Person->IsFollowing(), bHasChai, ReadyLabel, CanAssistPartner(false) || CanAssistPartner(true),
         FRiverfrontPartnerChoice::CreateUObject(this, &ARiverfrontPlayerController::ChoosePartnerAction),
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::ClosePartnerMenu)));
 }
@@ -133,6 +192,9 @@ void ARiverfrontPlayerController::ChoosePartnerAction(ERiverfrontPartnerAction A
         Notice(Name + TEXT(" · Let’s get chai together. I’ll come with you."));
         break;
     }
+    case ERiverfrontPartnerAction::Wardrobe:
+        OpenAssistedWardrobe();
+        break;
     case ERiverfrontPartnerAction::GetReady:
         HelpPartnerGetReady();
         break;

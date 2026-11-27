@@ -4,9 +4,10 @@
 
 class SWidget;
 class UWorld;
+class ARiverfrontPartner;
 
 enum class ERiverfrontLifeMenu : uint8 { Wallet, Wardrobe, Shop, FittingRoom };
-enum class ERiverfrontPartnerAction : uint8 { Talk, Walk, Wait, Chai, GetReady };
+enum class ERiverfrontPartnerAction : uint8 { Talk, Walk, Wait, Chai, GetReady, Wardrobe };
 DECLARE_DELEGATE_OneParam(FRiverfrontPartnerChoice, ERiverfrontPartnerAction);
 
 struct FRiverfrontLifeChoice
@@ -17,10 +18,10 @@ struct FRiverfrontLifeChoice
 };
 
 TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Page, const FString& ProfileSlot,
-    FSimpleDelegate OnChanged, FSimpleDelegate OnClose, FSimpleDelegate OnPartnerCollection = {});
+    FSimpleDelegate OnChanged, FSimpleDelegate OnClose, FSimpleDelegate OnPartnerCollection = {}, ARiverfrontPartner* DressingPartner = nullptr);
 
 TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connection, int32 SharedActivities,
-    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose);
+    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, bool bCanHelpChange, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose);
 
 TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,
     const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose, const FString& PhotoPath = {});

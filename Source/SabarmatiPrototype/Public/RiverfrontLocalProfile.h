@@ -6,6 +6,9 @@
 #include "RiverfrontCalendar.h"
 #include "RiverfrontLocalProfile.generated.h"
 
+UENUM()
+enum class ERiverfrontWearSlot : uint8 { Top, Bottom, Accessory, InnerTop, InnerBottom, Shoes, Socks };
+
 /** Single-device profile. The game does not ask for credentials or communicate with a server. */
 UCLASS()
 class SABARMATIPROTOTYPE_API URiverfrontLocalProfile : public USaveGame
@@ -50,6 +53,9 @@ public:
     UPROPERTY(SaveGame) TArray<FName> PartnerOwnedItems;
     UPROPERTY(SaveGame) FName PartnerTop;
     UPROPERTY(SaveGame) bool bPartnerSleepwear = false;
+    // Missing slots inherit the day or sleep outfit of older saves. An explicitly empty slot stays empty.
+    UPROPERTY(SaveGame) TMap<ERiverfrontWearSlot, FName> PartnerLayers;
+    UPROPERTY(SaveGame) FName PartnerHeldItem;
     UPROPERTY(SaveGame) FString PhoneWallpaper;
     UPROPERTY(SaveGame) TMap<FName, int32> FilmBookmarks;
     UPROPERTY(SaveGame) int64 GameMinute = RiverfrontCalendar::Morning;

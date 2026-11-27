@@ -4,6 +4,7 @@
 #include "RiverfrontGenderSelector.h"
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
+#include "RiverfrontPartner.h"
 #include "RiverfrontLifeProfile.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -58,7 +59,7 @@ TSharedRef<STextBlock> Label(TAttribute<FText> Value, int32 Size, FLinearColor C
 
 const FRiverfrontWearable* Item(FName Id)
 {
-    return RiverfrontLife::Catalog().FindByPredicate([Id](const FRiverfrontWearable& Entry){ return Entry.Id == Id; });
+    return RiverfrontLife::FindItem(Id);
 }
 
 class SRiverfrontLifeMenu final : public SCompoundWidget
@@ -66,6 +67,7 @@ class SRiverfrontLifeMenu final : public SCompoundWidget
 public:
     SLATE_BEGIN_ARGS(SRiverfrontLifeMenu) {}
         SLATE_ARGUMENT(UWorld*, AudioWorld)
+        SLATE_ARGUMENT(ARiverfrontPartner*, DressingPartner)
         SLATE_EVENT(FSimpleDelegate, OnPartnerCollection)
     SLATE_END_ARGS()
 
@@ -73,11 +75,13 @@ public:
         FSimpleDelegate InChanged, FSimpleDelegate InClose)
     {
         Page = InPage;
+        DressingPartner = Args._DressingPartner;
         Slot = InSlot;
         OnChanged = MoveTemp(InChanged);
         OnClose = MoveTemp(InClose);
         Reload();
         Selected = !Held.IsNone() ? Held : Item(Outfit) ? Outfit : FName(TEXT("cotton-sand"));
+        if (DressingPartner.IsValid() && !Owned.Contains(Selected) && !Owned.IsEmpty()) Selected = Owned[0];
         AudioWorld = Args._AudioWorld;
         if (bAvailable && Page != ERiverfrontLifeMenu::Wallet)
         {
@@ -97,29 +101,29 @@ public:
         const bool bTrial=Page==ERiverfrontLifeMenu::FittingRoom;
         const bool bShop=Page==ERiverfrontLifeMenu::Shop || bTrial;
         const bool bWardrobe = Page == ERiverfrontLifeMenu::Wardrobe;
-        const FString Title = bTrial ? TEXT("Fitting room") : bShop ? TEXT("Sutra Cloth House") : bWardrobe ? TEXT("Wardrobe") : TEXT("Wallet");
-        const FString Location = bTrial ? TEXT("SUTRA CLOTH HOUSE") : bShop ? TEXT("RIVERFRONT MARKET") : bWardrobe ? TEXT("KESAR APARTMENTS  /  FLAT 2B") : TEXT("PERSONAL ACCOUNT");
+        const FString Title = DressingPartner.IsValid() ? FString(DressingPartner->PartnerName()) + TEXT("’s wardrobe") : bTrial ? TEXT("Fitting room") : bShop ? TEXT("Sutra Cloth House") : bWardrobe ? TEXT("Wardrobe") : TEXT("Wallet");
+        const FString Location = DressingPartner.IsValid() ? TEXT("ASSISTED CHANGE") : bTrial ? TEXT("SUTRA CLOTH HOUSE") : bShop ? TEXT("RIVERFRONT MARKET") : bWardrobe ? TEXT("KESAR APARTMENTS  /  FLAT 2B") : TEXT("PERSONAL ACCOUNT");
 
         TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
         TSharedRef<SVerticalBox> Actions=SNew(SVerticalBox);
-        if (bShop && Args._OnPartnerCollection.IsBound())
+        if (Args._OnPartnerCollection.IsBound())
         {
             Actions->AddSlot().AutoHeight().Padding(0,4,0,2)
             [
-                SNew(SButton).Tag(TEXT("LifePartnerCollection")).ButtonStyle(&ButtonStyle)
+                SNew(SButton).Tag(bWardrobe ? TEXT("LifePartnerWardrobe") : TEXT("LifePartnerCollection")).ButtonStyle(&ButtonStyle)
                 .ButtonColorAndOpacity(Row).ContentPadding(FMargin(8,7))
                 .OnClicked_Lambda([Open = Args._OnPartnerCollection]
                 {
                     Open.ExecuteIfBound();
                     return FReply::Handled();
                 })
-                [ Label(Copy(TEXT("Partner collection")), 14, Paper, true) ]
+                [ Label(Copy(bWardrobe ? TEXT("Help partner change") : TEXT("Partner collection")), 14, Paper, true) ]
             ];
         }
         TSharedRef<SHorizontalBox> Filters=SNew(SHorizontalBox);
         if (bAvailable && (bShop || bWardrobe))
         {
-            if (bWardrobe)
+            if (bWardrobe && !DressingPartner.IsValid())
             {
                 Body->AddSlot().AutoHeight()
                 [
@@ -148,7 +152,13 @@ public:
                 if (WearSlot==ERiverfrontWearSlot::Socks) AddCaption(Section,TEXT("Socks"));
                 if (WearSlot==ERiverfrontWearSlot::Shoes) AddCaption(Section,TEXT("Footwear"));
                 if (WearSlot==ERiverfrontWearSlot::Accessory) AddCaption(Section,TEXT("Accessories"));
-                for (const auto& Entry : RiverfrontLife::Catalog())
+                if (DressingPartner.IsValid())
+                {
+                    for (const FName Id : Owned)
+                        if (const auto* Entry=Item(Id); Entry && Entry->Slot==WearSlot && Entry->Fits(Gender))
+                            Section->AddSlot().AutoHeight().Padding(0,0,0,4)[ItemRow(*Entry)];
+                }
+                else for (const auto& Entry : RiverfrontLife::Catalog())
                     if (Entry.Slot==WearSlot)
                         Section->AddSlot().AutoHeight().Padding(0,0,0,4)[ItemRow(Entry)];
             }
@@ -185,7 +195,7 @@ public:
                 .OnClicked_Lambda([this]{ return FinishAction(EAction::PutBack,Held); })
                 [SNew(STextBlock).ColorAndOpacity(Paper).Text_Lambda([this]{return Copy(TEXT("Put back ")+ItemLabel(Held));})]
             ];
-            if (bWardrobe || bTrial)
+            if ((bWardrobe && !DressingPartner.IsValid()) || bTrial)
             {
                 Actions->AddSlot().AutoHeight().Padding(0,6,0,1)
                 [
@@ -196,7 +206,7 @@ public:
                     [ ViewButton(EFittingView::Tailoring,TEXT("LifeTailoring"),TEXT("Inspect fit")) ]
                 ];
             }
-            if (bWardrobe)
+            if (bWardrobe && !DressingPartner.IsValid())
             {
                 AddCaption(Body,TEXT("Skin tone"));
                 Body->AddSlot().AutoHeight()
@@ -295,7 +305,7 @@ public:
                             ]
                             + SVerticalBox::Slot().AutoHeight()
                             [
-                                SNew(SHorizontalBox).Visibility(Show(bAvailable))
+                                SNew(SHorizontalBox).Visibility(Show(bAvailable && !DressingPartner.IsValid()))
                                 + SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,3,0)[Balance(false)]
                                 + SHorizontalBox::Slot().FillWidth(1.f).Padding(3,0,0,0)[Balance(true)]
                             ]
@@ -352,7 +362,7 @@ private:
                 const auto* Current=Item(Selected);
                 if (Group!=EGroup::All && (!Current || GroupOf(Current->Slot)!=Group))
                     for (const auto& Entry:RiverfrontLife::Catalog())
-                        if (GroupOf(Entry.Slot)==Group && Entry.Fits(Gender))
+                        if (GroupOf(Entry.Slot)==Group && Entry.Fits(Gender) && (!DressingPartner.IsValid() || Owned.Contains(Entry.Id)))
                             return Select(Entry.Id);
                 return FReply::Handled();
             })
@@ -378,12 +388,13 @@ private:
     EFittingView ViewMode = EFittingView::Full;
     FText Feedback;
     TWeakObjectPtr<UWorld> AudioWorld;
+    TWeakObjectPtr<ARiverfrontPartner> DressingPartner;
     TWeakPtr<FActiveTimerHandle> DressingTimer;
     TWeakPtr<FActiveTimerHandle> InspectionTimer;
     double DressStageStart=0.;
     EAction PendingAction=EAction::Take;
     FName PendingItem;
-    bool bTransferred=false;
+    bool bTransferred=false, bHandedOver=false;
     bool bChangingBottom=false;
     bool bChangingFeet=false;
     TStrongObjectPtr<USoundBase> SelectionTick, CounterBell;
@@ -417,6 +428,7 @@ private:
         if (!Saved) return;
         Cash = Saved->CashRupees;
         Bank = Saved->BankRupees;
+        if (DressingPartner.IsValid()) Saved = RiverfrontLife::PartnerAppearance(*Saved);
         Owned = Saved->OwnedItems;
         LastReceipt = Saved->LastReceipt;
         if (Page==ERiverfrontLifeMenu::FittingRoom)
@@ -603,6 +615,7 @@ private:
 
     ARiverfrontCharacter* Resident() const
     {
+        if (DressingPartner.IsValid()) return DressingPartner.Get();
         return AudioWorld.IsValid() ? Cast<ARiverfrontCharacter>(UGameplayStatics::GetPlayerCharacter(AudioWorld.Get(),0)) : nullptr;
     }
 
@@ -658,7 +671,7 @@ private:
     FReply FinishAction(EAction Action,FName Id)
     {
         const FString Name=ItemLabel(Id);
-        const FText Error=Trial.IsValid() ? RiverfrontLife::TryOn(*Trial.Get(),Action,Id) : RiverfrontLife::Dress(Slot,Action,Id);
+        const FText Error=DressingPartner.IsValid() ? RiverfrontLife::DressPartner(Slot,Action,Id) : Trial.IsValid() ? RiverfrontLife::TryOn(*Trial.Get(),Action,Id) : RiverfrontLife::Dress(Slot,Action,Id);
         const FString Message=Action==EAction::Take ? Name+TEXT(" in hand.") :
             Action==EAction::PutOn ? (Trial.IsValid() && !Owned.Contains(Id) ? TEXT("Trying on ") : TEXT("Wearing "))+Name+TEXT(".") : Name+TEXT(" returned to the shelf.");
         return Complete(Error,Message);
@@ -670,6 +683,16 @@ private:
         const float Time=FMath::Clamp(float((Now-DressStageStart)/((bChangingBottom || bChangingFeet) ? 3.25 : RiverfrontLife::IsPullover(PendingItem) ? 1.65 : 1.85)),0.f,1.f);
         if (Walker && Time<1.f)
         {
+            if (DressingPartner.IsValid() && !bHandedOver && Time >= (PendingAction==EAction::TakeOff ? .84f : .20f))
+            {
+                if (auto* Helper=Cast<ARiverfrontCharacter>(UGameplayStatics::GetPlayerCharacter(AudioWorld.Get(),0)))
+                {
+                    Helper->EndChangingPose();
+                    Helper->ShowHeldWardrobeItem(PendingAction==EAction::TakeOff ? PendingItem : NAME_None);
+                    Helper->PoseHeldWardrobeItem();
+                }
+                bHandedOver=true;
+            }
             const auto* ChangingItem=Item(PendingItem);
             if (bChangingBottom || bChangingFeet || (ChangingItem && ChangingItem->Slot==ERiverfrontWearSlot::InnerTop))
             {
@@ -684,7 +707,7 @@ private:
             {
                 const bool bRemoving=PendingAction==EAction::TakeOff;
                 Walker->ApplyWardrobeLook(bRemoving ? RiverfrontLife::BaseLayer : PendingItem,Accessory,Tone);
-                Walker->ShowHeldWardrobeItem(bRemoving ? PendingItem : NAME_None);
+                Walker->ShowHeldWardrobeItem(bRemoving && !DressingPartner.IsValid() ? PendingItem : NAME_None);
                 bTransferred=true;
             }
             const float Lift=FMath::SmoothStep(0.f,.42f,Time)*(1.f-FMath::SmoothStep(.58f,1.f,Time));
@@ -716,6 +739,7 @@ private:
         bChangingFeet=Choice->Slot==ERiverfrontWearSlot::Shoes || Choice->Slot==ERiverfrontWearSlot::Socks;
         bChangingBottom=Choice->Slot==ERiverfrontWearSlot::Bottom || Choice->Slot==ERiverfrontWearSlot::InnerBottom;
         bTransferred=false;
+        bHandedOver=false;
         PendingAction=Action;
         PendingItem=Id;
         DressStageStart=FSlateApplication::Get().GetCurrentTime();
@@ -774,6 +798,7 @@ class SRiverfrontPartnerMenu final : public SCompoundWidget
 public:
     SLATE_BEGIN_ARGS(SRiverfrontPartnerMenu) {}
         SLATE_ARGUMENT(FString, ReadyLabel)
+        SLATE_ARGUMENT(bool, CanHelpChange)
         SLATE_EVENT(FRiverfrontPartnerChoice, OnChoice)
         SLATE_EVENT(FSimpleDelegate, OnClose)
     SLATE_END_ARGS()
@@ -824,6 +849,9 @@ public:
         if (bCanInvite)
             Body->AddSlot().AutoHeight().Padding(0,0,0,5)
             [ Action(TEXT("Go for chai"), TEXT("PartnerChai"), ERiverfrontPartnerAction::Chai) ];
+        if (Args._CanHelpChange)
+            Body->AddSlot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Help change one garment"), TEXT("PartnerWardrobe"), ERiverfrontPartnerAction::Wardrobe) ];
         if (!Args._ReadyLabel.IsEmpty())
             Body->AddSlot().AutoHeight().Padding(0,0,0,5)
             [ Action(*Args._ReadyLabel, TEXT("PartnerGetReady"), ERiverfrontPartnerAction::GetReady) ];
@@ -945,17 +973,17 @@ private:
 }
 
 TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Page, const FString& ProfileSlot,
-    FSimpleDelegate OnChanged, FSimpleDelegate OnClose, FSimpleDelegate OnPartnerCollection)
+    FSimpleDelegate OnChanged, FSimpleDelegate OnClose, FSimpleDelegate OnPartnerCollection, ARiverfrontPartner* DressingPartner)
 {
     return SNew(RiverfrontFittingUI::SRiverfrontLifeMenu,Page,ProfileSlot,MoveTemp(OnChanged),MoveTemp(OnClose))
-        .AudioWorld(&World).OnPartnerCollection(MoveTemp(OnPartnerCollection));
+        .AudioWorld(&World).DressingPartner(DressingPartner).OnPartnerCollection(MoveTemp(OnPartnerCollection));
 }
 
 TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connection, int32 SharedActivities,
-    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
+    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, bool bCanHelpChange, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
 {
     return SNew(RiverfrontFittingUI::SRiverfrontPartnerMenu, Name, Connection, SharedActivities, bFollowing, bCanInvite)
-        .ReadyLabel(ReadyLabel).OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
+        .ReadyLabel(ReadyLabel).CanHelpChange(bCanHelpChange).OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
 }
 
 TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,

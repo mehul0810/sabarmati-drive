@@ -294,6 +294,8 @@ void ARiverfrontPlayerController::OpenLifeMenu(ERiverfrontLifeMenu Page)
     FSimpleDelegate OpenPartnerShop;
     if (Page == ERiverfrontLifeMenu::Shop || bShopRoom)
         OpenPartnerShop = FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::OpenPartnerCollection, bShopRoom);
+    else if (Page == ERiverfrontLifeMenu::Wardrobe && CanAssistPartner(false))
+        OpenPartnerShop = FSimpleDelegate::CreateUObject(this, &ThisClass::OpenAssistedWardrobe);
     ShowLifeOverlay(MakeRiverfrontLifeMenu(*GetWorld(), Page, ProfileSlot,
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::RefreshLifeAppearance),
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::CloseLifeMenu), MoveTemp(OpenPartnerShop)));

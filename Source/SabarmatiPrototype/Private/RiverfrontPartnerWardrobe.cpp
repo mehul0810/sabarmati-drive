@@ -29,6 +29,9 @@ void ARiverfrontPlayerController::OpenPartnerCollection(bool bFittingRoom)
     if (Screen != EScreen::Life) return;
     CloseLifeMenu();
     TArray<FRiverfrontLifeChoice> Choices;
+    if (bFittingRoom && CanAssistPartner(true))
+        Choices.Add({TEXT("ShopPartnerWardrobe"), TEXT("Help change one garment"),
+            FSimpleDelegate::CreateUObject(this,&ThisClass::OpenAssistedWardrobe)});
     for (const auto& Item : RiverfrontLife::PartnerCatalog())
     {
         const FString Price = FText::AsNumber(Item.PriceRupees).ToString();

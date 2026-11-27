@@ -6,9 +6,6 @@
 #include "RiverfrontLifeProfile.generated.h"
 
 UENUM()
-enum class ERiverfrontWearSlot : uint8 { Top, Bottom, Accessory, InnerTop, InnerBottom, Shoes, Socks };
-
-UENUM()
 enum class ERiverfrontGarmentCut : uint8
 {
     Standard, Kurta, CrewTee, Chino, FineKnit, Quilted, Blazer, Tailored, DenimShorts,
@@ -65,6 +62,8 @@ namespace RiverfrontLife
     enum class EDressingAction : uint8 { TakeOff, Take, PutOn, PutBack };
     FText Buy(const FString& Slot, FName Item, bool bPayFromBank);
     FText BuyForPartner(const FString& Slot, FName Item, bool bPayFromBank);
+    URiverfrontLocalProfile* PartnerAppearance(const URiverfrontLocalProfile& Player);
+    FText DressPartner(const FString& Slot, EDressingAction Action, FName Item);
     FText SetPartnerSleepwear(const FString& Slot, bool bSleepwear);
     FText SetPhoneWallpaper(const FString& Slot, const FString& Photo);
     FText SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds);

@@ -10,7 +10,6 @@ class ARiverfrontPartner final : public ARiverfrontCharacter
 
 public:
     ARiverfrontPartner();
-    void MatchPlayer(ERiverfrontGender PlayerGender, FName PurchasedTop, bool bSleepwear);
     void PreviewTop(FName Top);
     const TCHAR* PartnerName() const;
     void LookAtPlayer(ARiverfrontCharacter& Player);
@@ -31,7 +30,6 @@ private:
     double WalkDistance = 0.;
     float BlockedTime = 0.f;
     float LookTime = 0.f;
-    bool bDressed = false;
     bool bWalkCounted = false;
     bool bCompletedWalk = false;
 };

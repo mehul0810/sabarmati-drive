@@ -216,6 +216,9 @@ private:
     void BeginPartnerChanging(FName Item, bool bFittingRoom);
     void TickPartnerChanging();
     void HelpPartnerGetReady();
+    void OpenAssistedWardrobe();
+    void RefreshAssistedWardrobe();
+    void CloseAssistedWardrobe();
     bool CanAssistPartner(bool bFittingRoom) const;
     bool bPartnerChanging = false;
     bool bPartnerPreview = false;
