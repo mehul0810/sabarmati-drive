@@ -20,6 +20,7 @@
 #include "RiverfrontTraffic.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
@@ -2442,7 +2443,7 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
     {
         EVisit Step=EVisit::Title;
         double Start=FPlatformTime::Seconds();
-        bool bPillowShot=false, bKissShot=false, bTrialShot=false, bHugShot=false, bChanging=false, bSelected=false, bTaken=false;
+        bool bOpenEyesShot=false, bPillowShot=false, bKissShot=false, bTrialShot=false, bHugShot=false, bChanging=false, bSelected=false, bTaken=false;
         bool RetriedInvite=false;
         int32 Garment=0;
         double ChangeAt=0.;
@@ -2451,6 +2452,9 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
         int64 StartMinute=0;
         double StartWorldTime=0.;
         FString FirstDraft;
+        bool bMeasureFrames=FParse::Param(FCommandLine::Get(),TEXT("EveningFrameSample"));
+        double LastFrame=0.;
+        TArray<float> FrameMs;
     };
     auto Check=MakeShared<FCheck>();
     const bool bColdContinue=HasLocalProfile();
@@ -2463,6 +2467,13 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
         };
         if (FPlatformTime::Seconds()-Check->Start>135.) return Fail(TEXT("timeout"));
         const auto Click=[&](FName Key) { return PressMorningButton(Overlay,Key); };
+        const auto Curve=[](const ARiverfrontCharacter* Resident,FName Name)
+        {
+            const auto* Pose=Resident->FindComponentByClass<UPoseableMeshComponent>();
+            if (!Pose || !Pose->IsVisible()) return -1.f;
+            const auto* Weight=Pose->ActiveMorphTargets.Find(Pose->FindMorphTarget(Name));
+            return Weight && Pose->MorphTargetWeights.IsValidIndex(*Weight) ? Pose->MorphTargetWeights[*Weight] : 0.f;
+        };
         const auto Bed=[&]()
         {
             SetControlRotation(FRotator(-8,166,0));
@@ -2575,6 +2586,16 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
         case EVisit::Answer:
             SetControlRotation(FRotator(-10,89,0));
             if (!IsShowingMenu()) return true;
+            if (Check->RetriedInvite && FParse::Param(FCommandLine::Get(),TEXT("EveningPortraitQA")))
+            {
+                auto* Arm=Walker->FindComponentByClass<USpringArmComponent>();
+                auto* Camera=Walker->FindComponentByClass<UCameraComponent>();
+                const FVector Heads=(Walker->BedBone(TEXT("Head"))+Partner->BedBone(TEXT("Head")))*.5;
+                Arm->TargetOffset=Heads-Walker->GetActorLocation()-FVector(0.,0.,18.);
+                Arm->SocketOffset=FVector::ZeroVector;
+                Arm->TargetArmLength=135.f;
+                Camera->SetFieldOfView(46.f);
+            }
             if (!Click(TEXT("BedKiss"))) return Fail(TEXT("respond to invitation"));
             Check->Step=Check->RetriedInvite ? EVisit::Kiss : EVisit::ChangeMind; break;
         case EVisit::ChangeMind:
@@ -2588,6 +2609,11 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             if (!Click(TEXT("BedRomance"))) return Fail(TEXT("retry after withdrawing"));
             Check->RetriedInvite=true; Check->Step=EVisit::Answer; break;
         case EVisit::Kiss:
+            if (!Check->bOpenEyesShot && GetWorld()->GetTimeSeconds()-BedBeatStart>.55
+                && FParse::Param(FCommandLine::Get(),TEXT("EveningPortraitQA")))
+            {
+                Shot(TEXT("evening-anticipation.png")); Check->bOpenEyesShot=true;
+            }
             if (RomanceBeat==ERomanceBeat::LeanIn && GetWorld()->GetTimeSeconds()-BedBeatStart>1.85 && !Check->bKissShot)
             {
                 UE_LOG(LogTemp,Display,TEXT("Evening contact check: outer lip separation %.1f cm; head joints %.1f cm"),
@@ -2596,6 +2622,9 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                 if (FVector::Distance(Walker->LipPoint(),Partner->LipPoint())>3.
                     || FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head")))<18.)
                     return Fail(TEXT("kiss contact and facial clearance"));
+                const float A=Curve(Walker,TEXT("EveningBlink")), B=Curve(Partner.Get(),TEXT("EveningBlink"));
+                UE_LOG(LogTemp,Display,TEXT("Evening eyelid closure: %.2f, %.2f"),A,B);
+                if (A<.90f || B<.90f || Curve(Walker,TEXT("EveningSmile"))>.1f) return Fail(TEXT("eyelid and lip timing"));
                 Shot(TEXT("quiet-kiss.png")); Check->bKissShot=true;
             }
             if (!IsShowingMenu()) return true;
@@ -2608,11 +2637,34 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             if (GetWorld()->GetTimeSeconds()-BedBeatStart<3.1) return true;
             if (!Check->bHugShot)
             {
-                const double A=FVector::Distance(Walker->BedBone(TEXT("Handr")),Partner->BedBone(TEXT("Shoulderl")));
-                const double B=FVector::Distance(Partner->BedBone(TEXT("Handl")),Walker->BedBone(TEXT("Shoulderr")));
-                UE_LOG(LogTemp,Display,TEXT("Grand City embrace wrist-to-shoulder: %.1f cm, %.1f cm"),A,B);
-                if (A>18. || B>18.) return Fail(TEXT("paired shoulder contact"));
+                const double A=FVector::Distance(Walker->BedBone(TEXT("Handr")),Partner->BedBone(TEXT("Shoulderr")));
+                const FVector Sleeve=FMath::Lerp(Walker->BedBone(TEXT("Shoulderr")),Walker->BedBone(TEXT("Elbowr")),.35);
+                const double B=FVector::Distance(Partner->BedBone(TEXT("Handl")),Sleeve);
+                UE_LOG(LogTemp,Display,TEXT("Grand City embrace wrist to far shoulder %.1f cm, responding wrist to upper arm %.1f cm"),A,B);
+                if (A>18. || B>18.) return Fail(TEXT("paired shoulder and upper sleeve contact"));
+                const float Left=Curve(Walker,TEXT("EveningHandL")), Right=Curve(Walker,TEXT("EveningHandR"));
+                const float Other=Curve(Partner.Get(),TEXT("EveningHandL")), Smile=Curve(Partner.Get(),TEXT("EveningSmile"));
+                UE_LOG(LogTemp,Display,TEXT("Evening hands: resting %.2f, shoulder %.2f, partner sleeve %.2f, smile %.2f"),Left,Right,Other,Smile);
+                const float LookR=Curve(Walker,TEXT("EveningGazeR")), LookL=Curve(Partner.Get(),TEXT("EveningGazeL"));
+                if (LookR<.1f || LookL<.1f || Curve(Walker,TEXT("EveningGazeL"))>.01f
+                    || Curve(Partner.Get(),TEXT("EveningGazeR"))>.01f) return Fail(TEXT("gaze toward the other resident"));
+                if (Right<.7f || Other<.45f || Other>.6f || Left<.15f || Left>.4f || Smile<.45f) return Fail(TEXT("reciprocal hand and cheek shapes"));
                 Shot(TEXT("evening-embrace.png")); Check->bHugShot=true; return true;
+            }
+            if (Check->bMeasureFrames)
+            {
+                const double Age=GetWorld()->GetTimeSeconds()-BedBeatStart;
+                const double Now=FPlatformTime::Seconds();
+                if (Age<4.) return true;
+                if (Check->LastFrame>0.) Check->FrameMs.Add(float(1000.*(Now-Check->LastFrame)));
+                Check->LastFrame=Now;
+                if (Age<10.) return true;
+                if (Check->FrameMs.Num()<20) return Fail(TEXT("insufficient embrace frames"));
+                Check->FrameMs.Sort();
+                const int32 N=Check->FrameMs.Num();
+                UE_LOG(LogTemp,Display,TEXT("Evening embrace frame time: %d frames, median %.2f ms, p95 %.2f ms"),N,
+                    Check->FrameMs[N/2],Check->FrameMs[FMath::CeilToInt(N*.95)-1]);
+                Check->bMeasureFrames=false;
             }
             if (FScreenshotRequest::IsScreenshotRequested()) return true;
             Interact();
