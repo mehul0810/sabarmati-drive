@@ -232,6 +232,9 @@ public:
         SLATE_ARGUMENT(bool, IsGrandCity)
         SLATE_ARGUMENT(bool, CityAvailable)
         SLATE_ARGUMENT(bool, CityFailed)
+        SLATE_ARGUMENT(bool, HasClock)
+        SLATE_ATTRIBUTE(FText, AdvanceTimeLabel)
+        SLATE_EVENT(FSimpleDelegate, OnAdvanceTime)
         SLATE_EVENT(FSimpleDelegate, OnSwitchMap)
         SLATE_EVENT(FSimpleDelegate, OnReturnHome)
         SLATE_EVENT(FCreateLocalProfile, OnCreateProfile)
@@ -389,6 +392,13 @@ public:
                                 .Label(bIsPause ? LOCTEXT("Resume", "Resume") : Args._HasCheckpoint ? LOCTEXT("ContinueHome", "Continue") : LOCTEXT("Start", "Start"))
                                 .ClickMethod(EButtonClickMethod::MouseDown)
                                 .OnClicked(this, &SRiverfrontMenu::OnPrimaryClicked)
+                            ]
+                            + SVerticalBox::Slot().AutoHeight()
+                            [
+                                SNew(SRiverfrontMenuAction).Tag(TEXT("AdvanceTimeHour"))
+                                .Visibility(Args._HasClock ? EVisibility::Visible : EVisibility::Collapsed)
+                                .Label(Args._AdvanceTimeLabel)
+                                .OnClicked_Lambda([Advance = Args._OnAdvanceTime] { Advance.ExecuteIfBound(); return FReply::Handled(); })
                             ]
                             + SVerticalBox::Slot().AutoHeight()
                             [
@@ -637,6 +647,7 @@ void ARiverfrontPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (bLifeActive && !bTravelling) SaveLifeCheckpoint();
     GetWorldTimerManager().ClearTimer(WakeupTimer);
+    GetWorldTimerManager().ClearTimer(ShowerTimer);
     GetWorldTimerManager().ClearTimer(LifeSaveTimer);
     GetWorldTimerManager().ClearTimer(OpeningMenuTimer);
     RemoveOverlay();
@@ -1256,24 +1267,48 @@ void ARiverfrontPlayerController::CycleDistrictWeather()
 }
 void ARiverfrontPlayerController::ToggleDistrictClock()
 {
-    if (Screen==EScreen::Playing)
-        if (TActorIterator<ARiverfrontWorld> It(GetWorld()); It) It->ToggleClock();
+    if (Screen!=EScreen::Playing || bWaking || bShowering) return;
+    if (TActorIterator<ARiverfrontWorld> District(GetWorld()); District)
+    {
+        if (!bLifeActive) { District->ToggleClock(); return; }
+        auto Clock = District->GetClock();
+        Clock.bRunning = !Clock.bRunning;
+        if (CommitLifeClock(Clock))
+            Notice(Clock.bRunning ? TEXT("Clock running") : TEXT("Clock paused"));
+    }
 }
 
 void ARiverfrontPlayerController::CycleDistrictTime()
 {
-    if (Screen == EScreen::Playing)
-    {
-        if (TActorIterator<ARiverfrontWorld> District{GetWorld()}; District)
-        {
+    if (Screen==EScreen::Playing && !bWaking && !bShowering)
+        if (TActorIterator<ARiverfrontWorld> District(GetWorld()); District)
             District->CycleTimeOfDay();
-        }
+}
+
+void ARiverfrontPlayerController::AdvanceLifeHour()
+{
+    if (Screen!=EScreen::Paused || !bLifeActive || bTravelling) return;
+    const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+    if (const auto* World = Mode ? Mode->GetDistrict() : nullptr)
+    {
+        auto Clock = World->GetClock();
+        Clock.Minute += RiverfrontCalendar::MinutesPerHour;
+        CommitLifeClock(Clock);
     }
+}
+
+FText ARiverfrontPlayerController::AdvanceLifeHourLabel() const
+{
+    const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+    if (const auto* World = Mode ? Mode->GetDistrict() : nullptr; World && bLifeActive)
+        return FText::Format(LOCTEXT("AdvanceHourAt", "Advance 1 hour   ·   {0}"),
+            FText::FromString(RiverfrontCalendar::DateTime(World->GetClock().Minute).ToString(TEXT("%H:%M"))));
+    return LOCTEXT("AdvanceHour", "Advance 1 hour");
 }
 
 void ARiverfrontPlayerController::TogglePauseMenu()
 {
-    if (Screen == EScreen::Playing)
+    if (Screen == EScreen::Playing && !bShowering)
     {
         if (bWaking) FinishWakeup();
         SaveLifeCheckpoint();
@@ -1309,6 +1344,10 @@ void ARiverfrontPlayerController::ShowMenu(EScreen Target)
         .IsGrandCity(Mode && Mode->IsGrandCity())
         .CityAvailable(bCity || !bCityFailed)
         .CityFailed(bCityFailed)
+        .HasClock(Target == EScreen::Paused && bLifeActive)
+        .AdvanceTimeLabel(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateUObject(
+            this, &ARiverfrontPlayerController::AdvanceLifeHourLabel)))
+        .OnAdvanceTime(FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::AdvanceLifeHour))
         .OnSwitchMap(FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::SwitchFreeRoamMap))
         .OnReturnHome(FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::ReturnHome))
         .UnreadableProfile(bUnreadableProfile)

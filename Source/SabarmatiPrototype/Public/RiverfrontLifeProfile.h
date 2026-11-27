@@ -67,7 +67,9 @@ namespace RiverfrontLife
     FText SetAvatarGender(const FString& Slot, ERiverfrontGender Gender);
     FText SetAppearanceTone(const FString& Slot, FName Tone);
     FText SetCroppedHair(const FString& Slot, bool bCropped);
-    bool SaveCheckpoint(const FString& Slot, FName District, FVector Location, float Yaw, bool bFinishedWakeup = true);
+    bool SaveCheckpoint(const FString& Slot, FName District, FVector Location, float Yaw, bool bFinishedWakeup = true,
+        TOptional<FRiverfrontClockState> Clock = {});
+    FText SaveClock(const FString& Slot, FRiverfrontClockState Clock, bool bBathed = false);
     FText StartPrintDelivery(const FString& Slot);
     FText CompletePrintDelivery(const FString& Slot);
     FText RecordPartnerActivity(const FString& Slot);

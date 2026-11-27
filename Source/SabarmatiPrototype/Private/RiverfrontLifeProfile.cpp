@@ -113,6 +113,12 @@ FText Price(int32 Rupees)
 {
     return FText::AsNumber(Rupees, nullptr, FInternationalization::Get().GetCulture(TEXT("en-IN")));
 }
+
+void ApplyClock(URiverfrontLocalProfile& Profile, FRiverfrontClockState Clock)
+{
+    Profile.GameMinute = FMath::Max(Profile.GameMinute, Clock.Minute);
+    Profile.bClockRunning = Clock.bRunning;
+}
 }
 
 const FRiverfrontWearable* RiverfrontLife::FindItem(FName Id)
@@ -419,7 +425,8 @@ FText RiverfrontLife::SetCroppedHair(const FString& Slot, bool bCropped)
     });
 }
 
-bool RiverfrontLife::SaveCheckpoint(const FString& Slot, FName District, FVector Location, float Yaw, bool bFinishedWakeup)
+bool RiverfrontLife::SaveCheckpoint(const FString& Slot, FName District, FVector Location, float Yaw, bool bFinishedWakeup,
+    TOptional<FRiverfrontClockState> Clock)
 {
     if (District.IsNone() || Location.ContainsNaN() || !FMath::IsFinite(Yaw)) return false;
     return Update(Slot, [&](URiverfrontLocalProfile& Profile)
@@ -429,8 +436,19 @@ bool RiverfrontLife::SaveCheckpoint(const FString& Slot, FName District, FVector
         Profile.CheckpointYaw = FRotator::NormalizeAxis(Yaw);
         Profile.bHasLifeCheckpoint = true;
         Profile.bFirstMorningSeen |= bFinishedWakeup;
+        if (Clock.IsSet()) ApplyClock(Profile, Clock.GetValue());
         return FText::GetEmpty();
     }).IsEmpty();
+}
+
+FText RiverfrontLife::SaveClock(const FString& Slot, FRiverfrontClockState Clock, bool bBathed)
+{
+    return Update(Slot, [Clock, bBathed](URiverfrontLocalProfile& Profile)
+    {
+        ApplyClock(Profile, Clock);
+        if (bBathed) Profile.LastBathMinute = Profile.GameMinute;
+        return FText::GetEmpty();
+    });
 }
 
 FText RiverfrontLife::StartPrintDelivery(const FString& Slot)

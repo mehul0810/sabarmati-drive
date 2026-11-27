@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "RiverfrontResidentAppearance.h"
+#include "RiverfrontCalendar.h"
 #include "RiverfrontLocalProfile.generated.h"
 
 /** Single-device profile. The game does not ask for credentials or communicate with a server. */
@@ -46,6 +47,9 @@ public:
     UPROPERTY(SaveGame) int32 CompletedPrintDeliveries = 0;
     UPROPERTY(SaveGame) int32 PartnerConnection = 100;
     UPROPERTY(SaveGame) int32 SharedPartnerActivities = 0;
+    UPROPERTY(SaveGame) int64 GameMinute = RiverfrontCalendar::Morning;
+    UPROPERTY(SaveGame) bool bClockRunning = true;
+    UPROPERTY(SaveGame) int64 LastBathMinute = RiverfrontCalendar::Morning;
 
     // A legacy save can omit fields equal to its original class defaults.
     UPROPERTY(SaveGame)

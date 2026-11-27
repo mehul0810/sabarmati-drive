@@ -34,7 +34,15 @@ void AddViewKey(UMovieScene3DTransformSection& Section, int32 Frame, const FTran
 
 void ARiverfrontPlayerController::PlayWakeup()
 {
-    if (TActorIterator<ARiverfrontWorld> District(GetWorld()); District) District->StartMorningClock();
+    if (bHasExperiencedWake)
+    {
+        if (TActorIterator<ARiverfrontWorld> District(GetWorld()); District)
+        {
+            auto Clock = District->GetClock();
+            Clock.Minute = RiverfrontCalendar::NextMorning(Clock.Minute);
+            if (!CommitLifeClock(Clock)) return;
+        }
+    }
     auto* Walker=Cast<ARiverfrontCharacter>(GetPawn());
     const bool bShowSleeper=Walker && Walker->TeleportTo(FRiverfrontFirstMorningWorld::Bedside(),FRotator::ZeroRotator) && Walker->LieOnBed(FRiverfrontFirstMorningWorld::Pillow());
     const int32 LastFrame=bShowSleeper ? RiseFrames : 70;

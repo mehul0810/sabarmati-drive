@@ -88,7 +88,7 @@ bool ARiverfrontPlayerController::CanRestAtBed() const
 ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::FindInteraction() const
 {
     const APawn* Pawn=GetPawn();
-    if (!Pawn || IsShowingMenu() || bWaking) return {};
+    if (!Pawn || IsShowingMenu() || bWaking || bShowering) return {};
     const auto* Walker=Cast<ARiverfrontCharacter>(Pawn);
     const bool bDriving=Pawn->IsA<ARiverfrontCar>();
     if (!bDriving && (!Walker || !Walker->CanUseWorldInteraction())) return {};
@@ -123,6 +123,12 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
         Best=MoveTemp(Candidate);
     };
     if (CanRestAtBed()) Consider({EInteraction::Bed,nullptr,INDEX_NONE,FRiverfrontFirstMorningWorld::Bedside()+FVector(0,0,36)},105.,true);
+    if (Walker && bLifeActive && !bCitySites && Walker->GetCharacterMovement()->IsMovingOnGround())
+    {
+        const FVector Shower = FRiverfrontFirstMorningWorld::ShowerPoint();
+        if (FVector::DistSquared(Origin, Shower) <= FMath::Square(90.))
+            Consider({EInteraction::Shower,nullptr,INDEX_NONE,Shower+FVector(0,0,27)},90.,true);
+    }
     for (int32 Index=0;Index<Sites.Num();++Index)
     {
         const auto& Site=Sites[Index];
@@ -177,6 +183,10 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
         Prompt.Subject=TEXT("Flat 2B");
         // Place the marker above the middle of the quilt.
         Prompt.Anchor=FRiverfrontFirstMorningWorld::Pillow()+FVector(-38,-58,16);
+        break;
+    case EInteraction::Shower:
+        Prompt.Action = TEXT("Take a shower");
+        Prompt.Subject = TEXT("Flat 2B");
         break;
     case EInteraction::Place:
         if (const auto* Site=Sites.IsValidIndex(Target.Site) ? &Sites[Target.Site] : nullptr)
@@ -285,6 +295,7 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
         return;
     }
     if (Target.Kind==EInteraction::Bed) { PlayWakeup(); return; }
+    if (Target.Kind==EInteraction::Shower) { StartShower(); return; }
     if (Target.Kind==EInteraction::Partner) { OpenPartnerMenu(); return; }
     if (Target.Kind==EInteraction::Pedestrian)
     {

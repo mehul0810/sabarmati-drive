@@ -54,7 +54,7 @@ void ARiverfrontPlayerController::BeginLifeSession()
     auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
     const auto* Profile = RiverfrontLife::Load(ProfileSlot);
     if (!Walker || !Profile) return;
-    const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+    auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     const bool bCity = Mode && Mode->IsCityMode();
     const FName District = CheckpointDistrict(Mode);
     if (!bCity && Profile->bHasLifeCheckpoint &&
@@ -77,6 +77,9 @@ void ARiverfrontPlayerController::BeginLifeSession()
     for (TActorIterator<ARiverfrontPedestrian> Person(GetWorld()); Person; ++Person)
         if (Person->IsFamilyMember() || Person->IsInternationalVisitor()) Neighbours.Add(*Person);
     bHasExperiencedWake = Profile->bFirstMorningSeen;
+    LastBathMinute = Profile->LastBathMinute;
+    if (auto* World = Mode ? Mode->GetDistrict() : nullptr)
+        World->RestoreClock({Profile->GameMinute, Profile->bClockRunning});
     bParcelInHand = Profile->bPrintDeliveryActive;
     bParcelDelivered = Profile->CompletedPrintDeliveries > 0;
     Walker->ApplyProfileAppearance(*Profile);
@@ -116,7 +119,7 @@ void ARiverfrontPlayerController::BeginLifeSession()
 
 void ARiverfrontPlayerController::SaveLifeCheckpoint()
 {
-    if (!bLifeActive || bTravelling || bWaking || !GetPawn() || Screen == EScreen::Title) return;
+    if (!bLifeActive || bTravelling || bWaking || bShowering || !GetPawn() || Screen == EScreen::Title) return;
     FVector Location = GetPawn()->GetActorLocation();
     float Yaw = GetPawn()->GetActorRotation().Yaw;
     if (const auto* Car = Cast<ARiverfrontCar>(GetPawn()))
@@ -136,16 +139,43 @@ void ARiverfrontPlayerController::SaveLifeCheckpoint()
 
 void ARiverfrontPlayerController::CommitLifeCheckpoint(const FVector& Location, float Yaw)
 {
-    if (bHaveLastCheckpoint && Location.Equals(LastLifeLocation, 5.f) &&
-        FMath::Abs(FMath::FindDeltaAngleDegrees(LastLifeYaw, Yaw)) < 4.f) return;
     const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
-    if (RiverfrontLife::SaveCheckpoint(ProfileSlot,CheckpointDistrict(Mode),Location,Yaw,bHasExperiencedWake))
+    const auto* World = Mode ? Mode->GetDistrict() : nullptr;
+    const TOptional<FRiverfrontClockState> Clock = World ? TOptional<FRiverfrontClockState>(World->GetClock()) : TOptional<FRiverfrontClockState>();
+    if (bHaveLastCheckpoint && Location.Equals(LastLifeLocation, 5.f) &&
+        FMath::Abs(FMath::FindDeltaAngleDegrees(LastLifeYaw, Yaw)) < 4.f &&
+        (!Clock.IsSet() || Clock->Minute == LastSavedClockMinute)) return;
+    if (RiverfrontLife::SaveCheckpoint(ProfileSlot,CheckpointDistrict(Mode),Location,Yaw,bHasExperiencedWake,Clock))
     {
         LastLifeLocation = Location;
         LastLifeYaw = Yaw;
         bHaveLastCheckpoint = true;
+        if (Clock.IsSet()) LastSavedClockMinute = Clock->Minute;
     }
     else Notice(TEXT("Could not save this location. Check the available space on your Mac."));
+}
+
+bool ARiverfrontPlayerController::CommitLifeClock(FRiverfrontClockState Clock, bool bBathed)
+{
+    auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+    auto* World = Mode ? Mode->GetDistrict() : nullptr;
+    if (!bLifeActive || !World) return false;
+    const FText Error = RiverfrontLife::SaveClock(ProfileSlot, Clock, bBathed);
+    if (!Error.IsEmpty())
+    {
+        Notice(Error.ToString());
+        return false;
+    }
+    World->RestoreClock(Clock);
+    LastSavedClockMinute = Clock.Minute;
+    if (bBathed) LastBathMinute = Clock.Minute;
+    return true;
+}
+
+int32 ARiverfrontPlayerController::HygienePercent(int64 Now) const
+{
+    const double DayElapsed = (double(Now) - double(LastBathMinute)) / RiverfrontCalendar::MinutesPerDay;
+    return FMath::RoundToInt(FMath::Clamp(1. - DayElapsed, 0., 1.) * 100.);
 }
 
 void ARiverfrontPlayerController::RefreshLifeAppearance()
@@ -252,7 +282,7 @@ void ARiverfrontPlayerController::OpenWallet()
 
 void ARiverfrontPlayerController::OpenLifeMenu(ERiverfrontLifeMenu Page)
 {
-    if (Screen != EScreen::Playing || !HasLocalProfile() || !GetWorld()->GetGameViewport()) return;
+    if (Screen != EScreen::Playing || bShowering || !HasLocalProfile() || !GetWorld()->GetGameViewport()) return;
     if (bWaking) FinishWakeup();
     SaveLifeCheckpoint();
     const bool bShopRoom=Page==ERiverfrontLifeMenu::FittingRoom;

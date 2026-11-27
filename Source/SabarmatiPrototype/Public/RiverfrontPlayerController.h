@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "RiverfrontCalendar.h"
 #include "RiverfrontResidentAppearance.h"
 #include "RiverfrontPlayerController.generated.h"
 
@@ -57,6 +58,8 @@ public:
     bool IsWaking() const { return bWaking; }
     FString NavigationText() const;
     FString ActivityText() const;
+    bool HasHomeCalendar() const { return bLifeActive; }
+    int32 HygienePercent(int64 Now) const;
     bool MapVisible() const { return bMiniMap; }
     bool ControlsVisible() const { return bControls; }
     int32 Discovered() const { return Visited.Num(); }
@@ -98,7 +101,7 @@ private:
     float BestTrial=0.f;
     double TrialStart=0., MessageUntil=0.;
     FString InteractionMessage;
-    enum class EInteraction : uint8 { None, Bed, Place, Partner, Pedestrian, ParkedCar, Traffic };
+    enum class EInteraction : uint8 { None, Bed, Place, Shower, Dinner, Television, Balcony, Partner, Pedestrian, ParkedCar, Traffic };
     struct FInteractionTarget
     {
         EInteraction Kind = EInteraction::None;
@@ -125,6 +128,12 @@ private:
     bool CanRestAtBed() const;
     void SaveLifeCheckpoint();
     void CommitLifeCheckpoint(const FVector& Location, float Yaw);
+    bool CommitLifeClock(FRiverfrontClockState Clock, bool bBathed = false);
+    void StartShower();
+    void FinishShower();
+    bool bShowering = false;
+    FTimerHandle ShowerTimer;
+    TWeakObjectPtr<ACameraActor> ShowerCamera;
     void OpenWallet();
     void OpenLifeMenu(ERiverfrontLifeMenu Page);
     void ShowLifeOverlay(TSharedRef<SWidget> Menu);
@@ -161,6 +170,8 @@ private:
     bool bHaveLastCheckpoint = false;
     FVector LastLifeLocation = FVector::ZeroVector;
     float LastLifeYaw = 0.f;
+    int64 LastSavedClockMinute = INDEX_NONE;
+    int64 LastBathMinute = RiverfrontCalendar::Morning;
     FRotator BeforeFittingRotation = FRotator::ZeroRotator;
     FTransform FullOutfitView;
     FTimerHandle WakeupTimer, QuiltTimer, LifeSaveTimer;
@@ -203,6 +214,8 @@ private:
     void CycleDistrictTime();
     void CycleDistrictWeather();
     void ToggleDistrictClock();
+    void AdvanceLifeHour();
+    FText AdvanceLifeHourLabel() const;
     void ShowMenu(EScreen Target);
     void ResumeDrive();
     FReply QuitDrive();

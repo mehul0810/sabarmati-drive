@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "InstanceDataTypes.h"
+#include "RiverfrontCalendar.h"
 #include "RiverfrontWorld.generated.h"
 
 class ARiverfrontPlayerController;
@@ -30,7 +31,10 @@ public:
     void CycleTimeOfDay();
     void CycleWeather();
     void ToggleClock();
-    void StartMorningClock();
+    FRiverfrontClockState GetClock() const;
+    void RestoreClock(FRiverfrontClockState Clock);
+    bool SetShowerRunning(bool bRunning);
+    class UStaticMeshComponent* GetTelevision() const { return Television; }
     float GetWetness() const { return SurfaceWetness; }
     const TCHAR* WeatherName() const;
     const TCHAR* TimeName() const;
@@ -142,15 +146,21 @@ private:
     void BuildWeather();
     void UpdateWeather(float Delta);
     void ApplyWeatherLight();
+    void UpdateClockLighting();
     int32 Weather=0, LastWeather=0;
-    bool bClock=false;
-    float ClockSeconds=0, SurfaceWetness=0, RainAmount=0;
+    bool bClock=false, bClockLighting=false;
+    double ClockMinute = RiverfrontCalendar::Morning;
+    float SurfaceWetness=0, RainAmount=0;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> RainStreaks;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RoadWeather;
     UPROPERTY() TObjectPtr<UStaticMesh> MatureTree;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CanopyLeaves;
     UPROPERTY() TObjectPtr<UAudioComponent> RainAudio;
     UPROPERTY() TObjectPtr<UAudioComponent> WindAudio;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ShowerSpray;
+    UPROPERTY() TObjectPtr<UAudioComponent> ShowerWater;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> Television;
+    FTimerHandle ShowerSprayTimer;
     TArray<FVector> RainOffsets;
     float DrySunIntensity=0, DryFogDensity=0;
     ERiverfrontTime TimeOfDay = ERiverfrontTime::Golden;

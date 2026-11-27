@@ -48,6 +48,8 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestEqual(TEXT("existing profile retains the original avatar"), Profile->AvatarGender, ERiverfrontGender::Male);
     TestEqual(TEXT("legacy profile starts fully connected"), Profile->PartnerConnection, 100);
     TestEqual(TEXT("legacy profile starts without recorded activities"), Profile->SharedPartnerActivities, 0);
+    TestEqual(TEXT("legacy calendar opens on the first morning"), Profile->GameMinute, RiverfrontCalendar::Morning);
+    TestEqual(TEXT("legacy player starts freshly washed"), Profile->LastBathMinute, RiverfrontCalendar::Morning);
     TestFalse(TEXT("wake pending"), Profile->bFirstMorningSeen);
     TestTrue(TEXT("reference catalogue"), RiverfrontLife::Catalog().Num() >= 4);
     TestTrue(TEXT("unowned watch cannot be equipped"), !Dress(Slot, EAction::Take, TEXT("watch")).IsEmpty());
@@ -153,6 +155,17 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestEqual(TEXT("avatar chosen at creation"), Profile->AvatarGender, ERiverfrontGender::Female);
     TestEqual(TEXT("fresh profile starts fully connected"), Profile->PartnerConnection, 100);
     TestEqual(TEXT("fresh profile has its own activity history"), Profile->SharedPartnerActivities, 0);
+    const int64 Midnight = RiverfrontCalendar::MinutesPerDay;
+    TestTrue(TEXT("save a manual hour advance through midnight"),
+        RiverfrontLife::SaveClock(Fresh, {Midnight + 30, false}).IsEmpty());
+    Profile = RiverfrontLife::Load(Fresh);
+    TestEqual(TEXT("date advances when time crosses midnight"), RiverfrontCalendar::DateTime(Profile->GameMinute).GetDay(), 2);
+    TestEqual(TEXT("minutes carry across midnight"), RiverfrontCalendar::DateTime(Profile->GameMinute).GetMinute(), 30);
+    TestFalse(TEXT("clock state survives reload"), Profile->bClockRunning);
+    TestEqual(TEXT("advancing time leaves last bath alone"), Profile->LastBathMinute, RiverfrontCalendar::Morning);
+    TestTrue(TEXT("save a completed bath"), RiverfrontLife::SaveClock(Fresh, {Midnight + 30, false}, true).IsEmpty());
+    Profile = RiverfrontLife::Load(Fresh);
+    TestEqual(TEXT("completed bath survives reload"), Profile->LastBathMinute, Midnight + 30);
     TestEqual(TEXT("new player cash"), Profile->CashRupees, int64(100000));
     TestEqual(TEXT("new player bank"), Profile->BankRupees, int64(500000));
     Profile->CashRupees = 30;

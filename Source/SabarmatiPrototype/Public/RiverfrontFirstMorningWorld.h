@@ -20,6 +20,11 @@ struct FRiverfrontFirstMorningWorld
     static FVector FittingRoomPoint();
     static FVector ShopMirrorCentre();
     static FVector StreetPoint();
+    static FVector HomePoint(double X, double Y, double Height);
+    static FVector ShowerPoint();
+    static FVector DinnerPoint();
+    static FVector TelevisionPoint();
+    static FVector BalconyPoint();
     static FVector FenceApproach();
 #if WITH_EDITOR
     static FBox FenceTraversalBounds();
@@ -29,4 +34,7 @@ struct FRiverfrontFirstMorningWorld
     static FTransform WakeStartView(bool bShowSleeper=true);
     static FTransform WakeEndView(bool bShowSleeper=true);
     static TArray<FVector> ExitRoute();
+
+private:
+    static void BuildHomeInterior(ARiverfrontWorld& World);
 };

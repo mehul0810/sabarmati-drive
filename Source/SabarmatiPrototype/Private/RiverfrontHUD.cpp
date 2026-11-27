@@ -367,7 +367,7 @@ void Controls(FInstruments& Draw,bool City)
     const TCHAR* Actions[] = { TEXT("Move or drive  /  Run"), TEXT("Interact, enter or exit  /  Wallet"),
         TEXT("Jump, vault, climb or brake  /  Door"), TEXT("Camera  /  Indicators  /  Horn"),
         City?TEXT("Destination  /  Street travel  /  Map"):TEXT("Destination  /  River run  /  Map"),
-        TEXT("Time  /  Weather  /  Clock"), TEXT("Hazards  /  Service  /  Frame timing"),
+        TEXT("Lighting  /  Weather  /  Clock"), TEXT("Hazards  /  Service  /  Frame timing"),
         TEXT("Reset  /  Pause") };
     Draw.Plate(16,17,377,249,Graphite.CopyWithNewOpacity(.93f));
     Draw.Label(TEXT("Controls"),FVector2D(32,39),21,TEXT("BoldCondensed"),Ivory);
@@ -475,6 +475,19 @@ void ARiverfrontHUD::DrawHUD()
     const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     const bool City = Mode && Mode->IsCityMode();
     const auto* Car = Cast<ARiverfrontCar>(Pawn);
+    if (Player->HasHomeCalendar() && Mode && Mode->GetDistrict())
+    {
+        const auto Clock = Mode->GetDistrict()->GetClock();
+        const auto Date = RiverfrontCalendar::DateTime(Clock.Minute);
+        const int32 Hygiene = Player->HygienePercent(Clock.Minute);
+        const double X = Draw.Width - 202.;
+        Draw.Plate(X, 17., 182., 83., Graphite.CopyWithNewOpacity(.88f));
+        Draw.Label(Date.ToString(TEXT("%d/%m/%Y")), FVector2D(X+13., 31.), 11, TEXT("Medium"), Silver);
+        Draw.Label(Date.ToString(TEXT("%H:%M")), FVector2D(X+12., 54.), 25, TEXT("BoldCondensed"), Ivory);
+        const FString Need = Hygiene <= 25 ? TEXT("Shower due") : FString::Printf(TEXT("Hygiene %d%%"), Hygiene);
+        Draw.Label(Need, FVector2D(X+13., 79.), 12, TEXT("Medium"), Hygiene <= 25 ? Gold : Silver);
+        if (!Clock.bRunning) Draw.Label(TEXT("PAUSED"), FVector2D(X+108., 79.), 10, TEXT("Medium"), Silver);
+    }
     const FString Destination=Player->NavigationText();
     if (Player->MapVisible() && Mode && Mode->GetDistrict())
     {

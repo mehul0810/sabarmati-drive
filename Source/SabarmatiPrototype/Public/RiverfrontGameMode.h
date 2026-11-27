@@ -24,6 +24,7 @@ public:
     void ForEachEnterableCar(const ARiverfrontCharacter& Character, TFunctionRef<void(ARiverfrontCar&)> Visit) const;
     ARiverfrontTraffic* GetTraffic() const;
     const ARiverfrontWorld* GetDistrict() const { return District.Get(); }
+    ARiverfrontWorld* GetDistrict() { return District.Get(); }
     bool IsCityMode() const { return bCityBuilt; }
     bool IsGrandCity() const { return bCityBuilt && bGrandCityRequested; }
     bool CityFailed() const { return bCityRequested && !bCityBuilt; }

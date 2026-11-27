@@ -115,21 +115,48 @@ void ARiverfrontWorld::CycleWeather()
     UE_LOG(LogTemp,Display,TEXT("Sabarmati weather: %s."),WeatherName());
 }
 
-void ARiverfrontWorld::StartMorningClock()
+FRiverfrontClockState ARiverfrontWorld::GetClock() const
 {
-    ClockSeconds = 7.25f * 30.f;
-    bClock = true;
-    SetActorTickInterval(.045f);
+    return {FMath::FloorToInt64(ClockMinute), bClock};
+}
+
+void ARiverfrontWorld::RestoreClock(FRiverfrontClockState Clock)
+{
+    ClockMinute = FMath::Max(0., double(Clock.Minute));
+    bClock = Clock.bRunning;
+    bClockLighting = true;
+    SetActorTickInterval(bClock || Weather==2 || RainAmount>.01f ? .045f : .21f);
     SetActorTickEnabled(true);
-    UpdateWeather(0.f);
+    UpdateClockLighting();
+    ApplyWeatherLight();
 }
 
 void ARiverfrontWorld::ToggleClock()
 {
-    bClock=!bClock;
-    ClockSeconds=IsNight()?660.f:TimeOfDay==ERiverfrontTime::Golden?535.f:320.f;
-    SetActorTickInterval(bClock || Weather==2?.045f:.21f);
+    auto Clock = GetClock();
+    if (!bClockLighting)
+        Clock.Minute = IsNight() ? 22 * 60 : TimeOfDay==ERiverfrontTime::Golden ? 17 * 60 + 50 : 10 * 60 + 40;
+    Clock.bRunning = !Clock.bRunning;
+    RestoreClock(Clock);
     UE_LOG(LogTemp,Display,TEXT("Sabarmati continuous clock: %d."),bClock);
+}
+
+void ARiverfrontWorld::UpdateClockLighting()
+{
+    const double Hour = FMath::Fmod(ClockMinute, double(RiverfrontCalendar::MinutesPerDay)) / 60.;
+    const ERiverfrontTime Band = Hour<5.65 || Hour>=19.35 ? ERiverfrontTime::Night
+        : Hour<7.3 || Hour>=16.6 ? ERiverfrontTime::Golden : ERiverfrontTime::Day;
+    if (Band!=TimeOfDay) ApplyTimeOfDay(Band);
+
+    const float Day = float(FMath::Max(0., FMath::Sin((Hour-5.5)*PI/14.)));
+    const float Warm = FMath::Clamp(Day/.52f, 0.f, 1.f);
+    DrySunIntensity = FMath::Lerp(.34f, 5.1f, FMath::SmoothStep(.0f, .53f, Day));
+    DryFogDensity = FMath::Lerp(.006f, .009f, Day);
+    if (Sun)
+    {
+        Sun->SetWorldRotation(FRotator(Day>.01f?-4.-Day*45.:-29., Hour*15.-105., 0));
+        Sun->SetTemperature(Day>.01f?FMath::Lerp(3750.f,5750.f,Warm):8400.f);
+    }
 }
 
 void ARiverfrontWorld::ApplyWeatherLight()
@@ -163,20 +190,8 @@ void ARiverfrontWorld::UpdateWeather(float Dt)
     }
     if (bClock)
     {
-        ClockSeconds=FMath::Fmod(ClockSeconds+Dt,720.f);
-        const float Hour=ClockSeconds/30.f;
-        const ERiverfrontTime Band=Hour<5.65f || Hour>=19.35f?ERiverfrontTime::Night:
-            (Hour<7.3f || Hour>=16.6f?ERiverfrontTime::Golden:ERiverfrontTime::Day);
-        if (TimeOfDay!=Band) ApplyTimeOfDay(Band);
-        const float Day=FMath::Max(0.f,FMath::Sin((Hour-5.5f)*PI/14.f));
-        const float Warm=FMath::Clamp(Day/.52f,0.f,1.f);
-        DrySunIntensity=FMath::Lerp(.34f,5.1f,FMath::SmoothStep(.0f,.53f,Day));
-        DryFogDensity=FMath::Lerp(.006f,.009f,Day);
-        if (Sun)
-        {
-            Sun->SetWorldRotation(FRotator(Day>.01f?-4.-Day*45.:-29.,Hour*15.-105.,0));
-            Sun->SetTemperature(Day>.01f?FMath::Lerp(3750.f,5750.f,Warm):8400.f);
-        }
+        ClockMinute += Dt * RiverfrontCalendar::GameMinutesPerSecond;
+        UpdateClockLighting();
     }
     if (bClock || Weather || Prior!=RainAmount || Weather!=LastWeather)
     {
@@ -220,9 +235,10 @@ void ARiverfrontWorld::UpdatePhotoSky()
     PhotoSky->SetScalarParameterValue(TEXT("SolarAzimuth"),FMath::Atan2(Source.Y,Source.X));
     float Day=TimeOfDay==ERiverfrontTime::Day?1.f:0.f;
     float Night=IsNight()?1.f:0.f;
-    if (bClock)
+    if (bClockLighting)
     {
-        const float Solar=FMath::Sin((ClockSeconds/30.f-5.5f)*PI/14.f);
+        const double Hour = FMath::Fmod(ClockMinute, double(RiverfrontCalendar::MinutesPerDay)) / 60.;
+        const float Solar=float(FMath::Sin((Hour-5.5)*PI/14.));
         Day=FMath::SmoothStep(.1f,.64f,Solar);
         Night=1.f-FMath::SmoothStep(-.09f,.095f,Solar);
     }

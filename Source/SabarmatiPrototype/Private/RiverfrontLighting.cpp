@@ -155,6 +155,7 @@ void ARiverfrontWorld::BuildLighting()
 void ARiverfrontWorld::CycleTimeOfDay()
 {
     bClock=false;
+    bClockLighting=false;
     ApplyTimeOfDay(TimeOfDay == ERiverfrontTime::Golden ? ERiverfrontTime::Night
         : TimeOfDay == ERiverfrontTime::Night ? ERiverfrontTime::Day : ERiverfrontTime::Golden);
 }

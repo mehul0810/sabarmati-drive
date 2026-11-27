@@ -333,6 +333,7 @@ FVector FRiverfrontFirstMorningWorld::ShopPoint() { return At(-100,467,Apartment
 FVector FRiverfrontFirstMorningWorld::FittingRoomPoint() { return At(164,479,ApartmentGroundZ+95); }
 FVector FRiverfrontFirstMorningWorld::ShopMirrorCentre() { return At(211,633.8,ApartmentGroundZ+115); }
 FVector FRiverfrontFirstMorningWorld::StreetPoint() { return At(-83,-179,ApartmentGroundZ+95); }
+FVector FRiverfrontFirstMorningWorld::HomePoint(double X, double Y, double Height) { return At(X,Y,Upper+Height); }
 FVector FRiverfrontFirstMorningWorld::FenceApproach() { return At(FenceX,FenceY-97.,99.); }
 FVector FRiverfrontFirstMorningWorld::WallApproach() { return At(WallX,WallY-205.,99.); }
 
@@ -699,33 +700,20 @@ void FRiverfrontFirstMorningWorld::Build(ARiverfrontWorld& World)
         if (Z>Upper+100.) Part(ETint::Timber,0,8,Z,710,8,9);
     }
 
-    // Original framed ink print of a river truss, visible from the bed towards the breakfast table.
-    Part(ETint::Timber,352,282,Upper+158,6,167,107);
-    Part(ETint::Paint,347.8,282,Upper+158,3,157,97);
-    Part(ETint::Sandstone,345.8,282,Upper+158,1,132,68);
-    Part(ETint::Ad,345.,282,Upper+142,.7,132,23);
+    // Original framed ink print of a river truss, beside the sitting area.
+    Part(ETint::Timber,352,517,Upper+158,6,167,107);
+    Part(ETint::Paint,347.8,517,Upper+158,3,157,97);
+    Part(ETint::Sandstone,345.8,517,Upper+158,1,132,68);
+    Part(ETint::Ad,345.,517,Upper+142,.7,132,23);
     const double PrintX=344.2;
     for (int32 I=0; I<5; ++I)
     {
-        const double Y=218.+I*26.;
+        const double Y=453.+I*26.;
         Member(ETint::Roof,{PrintX,Y,Upper+152},{PrintX,Y+13.,Upper+169.},1.7);
         Member(ETint::Roof,{PrintX,Y+13.,Upper+169.},{PrintX,Y+26.,Upper+152.},1.7);
     }
-    Member(ETint::Roof,{PrintX,218,Upper+152},{PrintX,348,Upper+152},2.);
-    Part(ETint::Timber,317,271,Upper+47,62,142,6,true);
-    for (double Y : {213.,329.})
-        Part(ETint::Timber,317,Y,Upper+22,5,6,43);
-    Part(ETint::Roof,317,292,Upper+53,30,40,4,false,FRotator(0,7,0));
-    Part(ETint::Clay,318,289,Upper+57,27,37,4,false,FRotator(0,-4,0));
-    Shape(EShape::Cylinder,ETint::Clay,316,230,Upper+64,21,21,28);
-    for (int32 I=0; I<9; ++I)
-    {
-        const double A=I*2.39996;
-        const FVector Tip(316.+FMath::Cos(A)*16.,230.+FMath::Sin(A)*14.,Upper+82.+(I%4)*6.);
-        Member(ETint::FoliageDark,{316,230,Upper+77},Tip,1.1);
-        World.Shape(EShape::Plane,ETint::Leaf,At(Tip.X,Tip.Y,Tip.Z),FVector(15,26,100),false,
-            FRotator(-34.+I%3*17.,A*180./PI,13.));
-    }
+    Member(ETint::Roof,{PrintX,453,Upper+152},{PrintX,583,Upper+152},2.);
+    BuildHomeInterior(World);
     InteriorLight(World,At(-298,523,Upper+196),56,420,3400);
     InteriorLight(World,At(72,217,Upper+235),35,370,3800);
     World.AddPractical(At(58,344,Upper+291),-90);
