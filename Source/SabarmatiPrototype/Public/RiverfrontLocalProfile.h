@@ -50,6 +50,7 @@ public:
     UPROPERTY(SaveGame) TArray<FName> PartnerOwnedItems;
     UPROPERTY(SaveGame) FName PartnerTop;
     UPROPERTY(SaveGame) bool bPartnerSleepwear = false;
+    UPROPERTY(SaveGame) FString PhoneWallpaper;
     UPROPERTY(SaveGame) TMap<FName, int32> FilmBookmarks;
     UPROPERTY(SaveGame) int64 GameMinute = RiverfrontCalendar::Morning;
     UPROPERTY(SaveGame) bool bClockRunning = true;

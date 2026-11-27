@@ -53,6 +53,8 @@ public:
     bool SitInPlace(const FVector& Seat, double Yaw);
     void LeaveSeatedPose();
     bool IsSeatedInPlace() const { return bSharedSeated; }
+    void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw);
+    FVector BedBone(FName Bone) const;
     void LookAsideWhileSeated(float Yaw);
     bool LieOnBed(const FVector& Pillow);
     void LeaveBed();
@@ -112,7 +114,9 @@ protected:
 private:
     bool bSharedSeated = false;
     FTransform BeforeSharedSeat;
-    FTransform SeatedHead;
+    FTransform SeatedHead, SeatedSpine;
+    FRotator SeatFacing;
+    FVector SeatOrigin;
     void ReachSeated(FName Upper, FName Middle, FName End, const FVector& Point, const FVector& Pole);
     void UpdateSwimPose(float DeltaSeconds,bool InWater);
     FTransform DryMeshTransform=FTransform::Identity;

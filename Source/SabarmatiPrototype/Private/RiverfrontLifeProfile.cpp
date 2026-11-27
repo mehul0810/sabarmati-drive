@@ -348,6 +348,15 @@ FText RiverfrontLife::SetPartnerSleepwear(const FString& Slot, bool bSleepwear)
     });
 }
 
+FText RiverfrontLife::SetPhoneWallpaper(const FString& Slot, const FString& Photo)
+{
+    return Update(Slot, [&Photo](URiverfrontLocalProfile& Profile)
+    {
+        Profile.PhoneWallpaper = Photo;
+        return FText::GetEmpty();
+    });
+}
+
 FText RiverfrontLife::SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds)
 {
     return Update(Slot, [Film, Milliseconds](URiverfrontLocalProfile& Profile)

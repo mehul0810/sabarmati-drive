@@ -22,6 +22,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Brushes/SlateDynamicImageBrush.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
@@ -880,8 +882,10 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments&, const FString& Title, const FString& Detail,
-        const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate InClose)
+        const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate InClose, const FString& PhotoPath)
     {
+        if (!PhotoPath.IsEmpty() && IFileManager::Get().FileExists(*PhotoPath))
+            Photo = MakeShared<FSlateDynamicImageBrush>(FName(*PhotoPath), FVector2D(480,270));
         OnClose = MoveTemp(InClose);
         Style = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
         Style.SetNormal(FSlateRoundedBoxBrush(Row, 1.f))
@@ -907,6 +911,9 @@ public:
                     SNew(SBorder).BorderImage(&PanelBrush).BorderBackgroundColor(Panel).Padding(14)
                     [
                         SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,6)
+                        [ SNew(SBox).HeightOverride(155).Visibility(Photo ? EVisibility::Visible : EVisibility::Collapsed)
+                          [ SNew(SImage).Image(Photo.Get()) ] ]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)[ Label(Copy(Title), 24, Paper, true) ]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,9)[ Label(Copy(Detail), 13, Muted) ]
                         + SVerticalBox::Slot().FillHeight(1.f)[ List ]
@@ -932,6 +939,7 @@ public:
 private:
     FReply Close() { OnClose.ExecuteIfBound(); return FReply::Handled(); }
     FButtonStyle Style;
+    TSharedPtr<FSlateDynamicImageBrush> Photo;
     FSimpleDelegate OnClose;
 };
 }
@@ -951,7 +959,7 @@ TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connect
 }
 
 TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,
-    const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose)
+    const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose, const FString& PhotoPath)
 {
-    return SNew(RiverfrontFittingUI::SRiverfrontChoiceMenu, Title, Detail, Choices, MoveTemp(OnClose));
+    return SNew(RiverfrontFittingUI::SRiverfrontChoiceMenu, Title, Detail, Choices, MoveTemp(OnClose), PhotoPath);
 }

@@ -185,7 +185,7 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
     switch (Target.Kind)
     {
     case EInteraction::Bed:
-        Prompt.Action=TEXT("Sleep until morning");
+        Prompt.Action=TEXT("Use bedside");
         Prompt.Subject=TEXT("Flat 2B");
         // Place the marker above the middle of the quilt.
         Prompt.Anchor=FRiverfrontFirstMorningWorld::Pillow()+FVector(-38,-58,16);
@@ -259,6 +259,8 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
 
 FRiverfrontInteractionPrompt ARiverfrontPlayerController::UpdateInteractionPrompt()
 {
+    if (HomeScene >= EHomeScene::PillowFight && !IsShowingMenu())
+        return {BedPrompt(),{},TEXT("Interact"),{}};
     if (!IsShowingMenu() && HomeScene != EHomeScene::None)
         return {HomeScene==EHomeScene::Film ? TEXT("Movie controls") : TEXT("End activity"),{},TEXT("Interact"),{}};
     ShownInteraction=FindInteraction();
@@ -279,6 +281,7 @@ FString ARiverfrontPlayerController::PlacePrompt() const
 
 void ARiverfrontPlayerController::Interact()
 {
+    if (HomeScene >= EHomeScene::PillowFight) { BedInteract(); return; }
     if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
     if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
     UseInteraction(ConfirmInteraction(),false);
@@ -316,7 +319,7 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
                 Mode->GetTraffic()->EnterVehicle(*Walker,*Agent);
         return;
     }
-    if (Target.Kind==EInteraction::Bed) { PlayWakeup(); return; }
+    if (Target.Kind==EInteraction::Bed) { OpenBedMenu(); return; }
     if (Target.Kind==EInteraction::Shower) { StartShower(); return; }
     if (Target.Kind==EInteraction::Dinner) { StartHomeScene(EHomeScene::Meal); return; }
     if (Target.Kind==EInteraction::Television) { OpenFilmMenu(); return; }
@@ -403,6 +406,7 @@ void ARiverfrontPlayerController::ToggleChallenge()
 void ARiverfrontPlayerController::PlayerTick(float DeltaSeconds)
 {
     Super::PlayerTick(DeltaSeconds);
+    if (!IsShowingMenu() && HomeScene >= EHomeScene::PillowFight) UpdateBedActivity();
     if (!IsShowingMenu()) UpdatePartnerActivity();
     if (IsShowingMenu() || !Checkpoints.IsValidIndex(NextCheckpoint)) return;
     const auto* Car=Cast<ARiverfrontCar>(GetPawn());

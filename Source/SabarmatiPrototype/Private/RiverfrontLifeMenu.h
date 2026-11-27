@@ -23,4 +23,4 @@ TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connect
     bool bFollowing, bool bCanInvite, const FString& ReadyLabel, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose);
 
 TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,
-    const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose);
+    const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose, const FString& PhotoPath = {});

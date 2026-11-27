@@ -59,6 +59,8 @@ public:
     const TArray<FRiverSite>& GetPlaces() const { return Sites; }
     const FRiverSite* Destination() const;
     FVector NextWaypoint() const;
+    bool PillowDodge();
+    bool TakingCouplePhoto() const;
     bool IsWaking() const { return bWaking; }
     FString NavigationText() const;
     FString ActivityText() const;
@@ -138,12 +140,48 @@ private:
     bool bShowering = false;
     FTimerHandle ShowerTimer;
     TWeakObjectPtr<ACameraActor> ShowerCamera;
-    enum class EHomeScene : uint8 { None, Meal, Film, Balcony };
+    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance };
     EHomeScene HomeScene = EHomeScene::None;
     class ARiverfrontCharacter* HomeWalker() const;
     bool StartHomeScene(EHomeScene Scene);
     void EndHomeScene();
     void FinishHomeVisit();
+    void OpenBedMenu();
+    void ChooseBedScene(EHomeScene Scene);
+    void StartBedSleep();
+    void EndBedVisit();
+    void UpdateBedActivity();
+    FString BedPrompt() const;
+    void BedInteract();
+    void BeginPillowFight();
+    void UpdatePillowFight(double Now);
+    TWeakObjectPtr<class UProceduralMeshComponent> Pillows[2];
+    enum class EPillowBeat : uint8 { Ready, Swing, Tease, Reply, Rest };
+    EPillowBeat PillowBeat = EPillowBeat::Ready;
+    int32 PillowRound = 0, PillowDodges = 0;
+    double BedBeatStart = 0., DodgeStart = -10.;
+    bool bReplyLanded = false;
+    void BeginRomance();
+    void UpdateRomance(double Age);
+    void OpenRomanceChoice();
+    void ChooseRomance(bool bPrivate);
+    enum class ERomanceBeat : uint8 { LeanIn, Close, Fade, After };
+    ERomanceBeat RomanceBeat = ERomanceBeat::LeanIn;
+    bool bRomanceRecorded = false;
+    void SetUpPhone();
+    void OpenPhotoPoses();
+    void SetAlbumWallpaper(FString Photo);
+    void TakeCouplePhoto(int32 Pose);
+    void UpdatePhoto(double Age);
+    void ReviewPhoto();
+    void KeepPhoto(bool bWallpaper);
+    void RetakePhoto();
+    void OpenPhoneAlbum(int32 Offset = 0);
+    FString AlbumDirectory() const;
+    FString DraftPhoto;
+    int32 PhotoPose = 0, PartnerPose = 0, AlbumIndex = 0;
+    bool bPhotoRequested = false;
+    int32 CountdownShown = 0;
     void OpenFilmMenu();
     void PlayHomeFilm(int32 Film);
     void StopHomeFilm(bool bKeepBookmark, bool bHeadToWardrobe = false);
@@ -243,6 +281,7 @@ private:
     void ApplyGraphicsPreset(int32 Quality, bool bSave);
 #if !UE_BUILD_SHIPPING
     void RunMorningReview();
+    void RunBedActivitiesReview(const FString& Folder);
     void RunPartnerReview(bool bContinue, const FString& Folder);
     void RunHomeRoutineReview(bool bContinue, const FString& Folder);
     void RunAwarenessReview();

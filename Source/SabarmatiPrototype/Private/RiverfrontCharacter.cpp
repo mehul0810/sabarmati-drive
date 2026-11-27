@@ -1103,6 +1103,7 @@ void ARiverfrontCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 
 void ARiverfrontCharacter::JumpOrTraverse()
 {
+    if (auto* Player = Cast<ARiverfrontPlayerController>(Controller); Player && Player->PillowDodge()) return;
     if (TraversalSource || bInFittingPose || GetCharacterMovement()->IsSwimming()) return;
     if (bBlueprintAvatarActive && TryAvatarTraversal()) return;
     if (TryStreetTraversal()) return;
@@ -1183,6 +1184,7 @@ void ARiverfrontCharacter::SetInCar(bool bInCar)
 
 void ARiverfrontCharacter::ResetWalk()
 {
+    if (bSharedSeated) return;
     if (IsMoveInputIgnored()) return;
     FinishTraversal(true);
     GetCharacterMovement()->StopMovementImmediately();

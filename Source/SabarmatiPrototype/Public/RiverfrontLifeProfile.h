@@ -66,6 +66,7 @@ namespace RiverfrontLife
     FText Buy(const FString& Slot, FName Item, bool bPayFromBank);
     FText BuyForPartner(const FString& Slot, FName Item, bool bPayFromBank);
     FText SetPartnerSleepwear(const FString& Slot, bool bSleepwear);
+    FText SetPhoneWallpaper(const FString& Slot, const FString& Photo);
     FText SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds);
     FText TryOn(URiverfrontLocalProfile& FittingCopy, EDressingAction Action, FName Item);
     FText KeepFittingOutfit(const FString& Slot, const URiverfrontLocalProfile& Entered, const URiverfrontLocalProfile& Tried);

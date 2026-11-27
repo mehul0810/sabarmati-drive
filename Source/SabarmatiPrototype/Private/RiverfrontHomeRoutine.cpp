@@ -13,6 +13,9 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
+#include "ProceduralMeshComponent.h"
+#include "HAL/FileManager.h"
+#include "UnrealClient.h"
 #include "Widgets/SWidget.h"
 
 void ARiverfrontPlayerController::StartShower()
@@ -109,6 +112,21 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         Eye = At(-52,-93,162);
         Focus = At(-202,-63,97);
         break;
+    case EHomeScene::PillowFight:
+        First = At(-256,490,58); Second = At(-178,490,58);
+        FirstYaw = -21.; SecondYaw = -159.;
+        Eye = At(-217,298,151); Focus = At(-217,495,111);
+        break;
+    case EHomeScene::CouplePhoto:
+        First = At(-247,485,58); Second = At(-190,485,58);
+        FirstYaw = -79.; SecondYaw = -101.;
+        Eye = At(-216,365,143); Focus = At(-219,486,117);
+        break;
+    case EHomeScene::Romance:
+        First = At(-246,485,58); Second = At(-188,485,58);
+        FirstYaw = -47.; SecondYaw = -133.;
+        Eye = At(-187,336,143); Focus = At(-216,482,120);
+        break;
     default:
         return false;
     }
@@ -133,7 +151,7 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         Camera->GetCameraComponent()->SetFieldOfView(Scene == EHomeScene::Film ? 74.f : 62.f);
         SetViewTargetWithBlend(Camera,.35f);
     }
-    if (Scene != EHomeScene::Film)
+    if (Scene == EHomeScene::Meal || Scene == EHomeScene::Balcony)
     {
         const FString Name(Person->PartnerName());
         Notice(Name + (Scene==EHomeScene::Meal ? TEXT(" · Let’s eat while it’s warm.") : TEXT(" · Let’s stay out here for a while.")));
@@ -145,6 +163,17 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
 void ARiverfrontPlayerController::EndHomeScene()
 {
     if (HomeScene == EHomeScene::None) return;
+    for (auto& Pillow : Pillows)
+        if (Pillow.IsValid()) { Pillow->DestroyComponent(); Pillow.Reset(); }
+    if (HomeScene == EHomeScene::Romance && PlayerCameraManager) PlayerCameraManager->StopCameraFade();
+    if (!DraftPhoto.IsEmpty())
+    {
+        if (FScreenshotRequest::IsScreenshotRequested() && FScreenshotRequest::GetFilename() == DraftPhoto)
+            FScreenshotRequest::Reset();
+        IFileManager::Get().Delete(*DraftPhoto, false, true, true);
+        DraftPhoto.Reset();
+    }
+    bPhotoRequested = false;
     HomeScene = EHomeScene::None;
     GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (auto* Walker = SceneWalker.Get()) Walker->LeaveSeatedPose();

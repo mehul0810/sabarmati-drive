@@ -466,7 +466,7 @@ void ARiverfrontHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* Player = Cast<ARiverfrontPlayerController>(PlayerOwner);
-    if (!Canvas || Canvas->ClipX<=0 || Canvas->ClipY<=0 || !Player || Player->IsShowingMenu() || Player->IsWaking()
+    if (!Canvas || Canvas->ClipX<=0 || Canvas->ClipY<=0 || !Player || Player->IsShowingMenu() || Player->IsWaking() || Player->TakingCouplePhoto()
         || !GEngine || !UEngine::GetMediumFont() || !FSlateApplication::IsInitialized()) return;
     const APawn* Pawn = Player->GetPawn();
     if (!Pawn) return;

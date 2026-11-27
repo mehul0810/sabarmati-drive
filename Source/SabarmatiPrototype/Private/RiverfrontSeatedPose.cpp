@@ -11,9 +11,11 @@ void ARiverfrontCharacter::ReachSeated(FName Upper, FName Middle, FName End, con
     auto Joint = ChangingMesh->GetBoneTransformByName(Middle, EBoneSpaces::ComponentSpace);
     auto Tip = ChangingMesh->GetBoneTransformByName(End, EBoneSpaces::ComponentSpace);
     const FQuat TipRotation = Tip.GetRotation();
+    const FQuat WristLocal = Joint.GetRotation().Inverse() * TipRotation;
     AnimationCore::SolveTwoBoneIK(Root, Joint, Tip, Frame.InverseTransformPosition(Pole),
         Frame.InverseTransformPosition(Point), false, 1., 1.);
-    Tip.SetRotation(TipRotation);
+    const bool bHand = End == TEXT("Handl") || End == TEXT("Handr");
+    Tip.SetRotation(bHand ? Joint.GetRotation() * WristLocal : TipRotation);
     ChangingMesh->SetBoneTransformByName(Upper, Root, EBoneSpaces::ComponentSpace);
     ChangingMesh->SetBoneTransformByName(Middle, Joint, EBoneSpaces::ComponentSpace);
     ChangingMesh->SetBoneTransformByName(End, Tip, EBoneSpaces::ComponentSpace);
@@ -48,11 +50,39 @@ bool ARiverfrontCharacter::SitInPlace(const FVector& Seat, double Yaw)
         ReachSeated(bRight ? TEXT("Shoulderr") : TEXT("Shoulderl"), bRight ? TEXT("Elbowr") : TEXT("Elbowl"),
             bRight ? TEXT("Handr") : TEXT("Handl"), Hand, Seat + Facing.RotateVector(FVector(12., Sign*42., 28.)));
     }
+    SeatOrigin = Seat;
+    SeatFacing = Facing;
+    SeatedSpine = ChangingMesh->GetBoneTransformByName(TEXT("Spine"), EBoneSpaces::ComponentSpace);
     SeatedHead = ChangingMesh->GetBoneTransformByName(TEXT("Head"), EBoneSpaces::ComponentSpace);
     ChangingMesh->RefreshBoneTransforms();
     ChangingMesh->RefreshFollowerComponents();
     bSharedSeated = true;
     return true;
+}
+
+FVector ARiverfrontCharacter::BedBone(FName Bone) const
+{
+    return ChangingMesh ? ChangingMesh->GetSocketLocation(Bone) : GetMesh()->GetSocketLocation(Bone);
+}
+
+void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw)
+{
+    if (!bSharedSeated) return;
+    const FQuat Frame = GetMesh()->GetComponentQuat();
+    const FQuat Axes = Frame.Inverse() * SeatFacing.Quaternion();
+    const FQuat Tilt = Axes * Lean.Quaternion() * Axes.Inverse();
+    auto Spine = SeatedSpine;
+    Spine.SetRotation(Tilt * SeatedSpine.GetRotation());
+    ChangingMesh->SetBoneTransformByName(TEXT("Spine"), Spine, EBoneSpaces::ComponentSpace);
+    auto Head = SeatedHead;
+    Head.SetLocation(Spine.GetLocation() + Tilt.RotateVector(SeatedHead.GetLocation() - Spine.GetLocation()));
+    Head.SetRotation(FQuat(Frame.UnrotateVector(FVector::UpVector), FMath::DegreesToRadians(HeadYaw)) * Tilt * SeatedHead.GetRotation());
+    ChangingMesh->SetBoneTransformByName(TEXT("Head"), Head, EBoneSpaces::ComponentSpace);
+    const auto At = [this](FVector Local) { return SeatOrigin + SeatFacing.RotateVector(Local); };
+    ReachSeated(TEXT("Shoulderl"), TEXT("Elbowl"), TEXT("Handl"), At(Left), At(Left + FVector(-18,-34,-8)));
+    ReachSeated(TEXT("Shoulderr"), TEXT("Elbowr"), TEXT("Handr"), At(Right), At(Right + FVector(-18,34,-8)));
+    ChangingMesh->RefreshBoneTransforms();
+    ChangingMesh->RefreshFollowerComponents();
 }
 
 void ARiverfrontCharacter::LeaveSeatedPose()
