@@ -292,6 +292,7 @@ void ARiverfrontPlayerController::RunMorningReview()
     const bool bWesternReview=FParse::Param(FCommandLine::Get(),TEXT("SabarmatiWesternReview"));
     const bool bSutraReview=bWesternReview || FParse::Param(FCommandLine::Get(),TEXT("SabarmatiSutraReview"));
     const bool bClosetReview=FParse::Param(FCommandLine::Get(),TEXT("SabarmatiWardrobeReview"));
+    const bool bWakeOnly=FParse::Param(FCommandLine::Get(),TEXT("GrandWake"));
     const bool bGenderReview = bClosetReview || FParse::Param(FCommandLine::Get(), TEXT("SabarmatiGenderReview"));
     const bool bBodyReview = bGenderReview || FParse::Param(FCommandLine::Get(), TEXT("SabarmatiBodyReview"));
     const ERiverfrontGender ExpectedGender = bGenderReview ? ERiverfrontGender::Female : ERiverfrontGender::Male;
@@ -303,7 +304,7 @@ void ARiverfrontPlayerController::RunMorningReview()
     State->Route = FRiverfrontFirstMorningWorld::ExitRoute();
     UE_LOG(LogTemp,Display,TEXT("Sabarmati morning review started: %s, continue=%d"), *Folder, bContinue);
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
-        [this,State,Folder,Id,bColdRun,bContinue,bBodyReview,bGenderReview,bClosetReview,bSutraReview,bWesternReview,bInteractionReview,ExpectedGender,ReviewTop,ReviewBottom,ReviewShoe](float)
+        [this,State,Folder,Id,bColdRun,bContinue,bBodyReview,bGenderReview,bClosetReview,bWakeOnly,bSutraReview,bWesternReview,bInteractionReview,ExpectedGender,ReviewTop,ReviewBottom,ReviewShoe](float)
         {
             auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
             const double Now = FPlatformTime::Seconds(), Age = Now - State->Since;
@@ -425,7 +426,7 @@ void ARiverfrontPlayerController::RunMorningReview()
                     auto* SequencePlayer=WakeupSequence->GetSequencePlayer();
                     if (SequencePlayer && SequencePlayer->IsPlaying())
                     {
-                        if (bClosetReview && (!Walker->IsLyingOnBed() ||
+                        if ((bClosetReview || bWakeOnly) && (!Walker->IsLyingOnBed() ||
                             (Walker->GetBedTime()<.85f && FVector::Dist(Walker->GetAvatarMesh()->GetSocketLocation(TEXT("Head")),FRiverfrontFirstMorningWorld::Pillow())>5.)))
                             return Fail(TEXT("head outside pillow during wake"));
                         const FVector View=PlayerCameraManager->GetCameraLocation();
@@ -433,10 +434,17 @@ void ARiverfrontPlayerController::RunMorningReview()
                         State->WakeTravel=FMath::Max(State->WakeTravel,FVector::Distance(View,State->WakeOrigin));
                         if (!State->bWakePhoto && SequencePlayer->GetCurrentTime().AsSeconds()>.64)
                         { Shot(TEXT("00-wake-up")); State->bWakePhoto=true; }
-                        if (bClosetReview && Walker->GetBedTime()>2.74f && Walker->GetBedTime()<4.27f)
+                        if ((bClosetReview || bWakeOnly) && Walker->GetBedTime()>2.74f && Walker->GetBedTime()<4.27f)
                         {
                             const auto* Pose=Walker->FindComponentByClass<UPoseableMeshComponent>();
                             if (!Pose) return Fail(TEXT("missing seated pose"));
+                            const FVector Head=Pose->GetSocketLocation(TEXT("Head"));
+                            if (const auto* Person=Partner.Get(); Person && !Person->IsLyingOnBed())
+                            {
+                                for (FName Bone : {FName(TEXT("Head")),FName(TEXT("Spine"))})
+                                    if (FMath::PointDistToSegment(Person->GetMesh()->GetSocketLocation(Bone),View,Head)<24.)
+                                        return Fail(TEXT("partner blocks the wake-up camera"));
+                            }
                             for (int32 I=0;I<2;++I)
                             {
                                 const FVector Foot=Pose->GetSocketLocation(I?TEXT("Footr"):TEXT("Footl"));
@@ -476,10 +484,16 @@ void ARiverfrontPlayerController::RunMorningReview()
                     Next(EMorningStep::FittingWalk);
                     break;
                 }
-                if (bClosetReview)
+                if (bClosetReview || bWakeOnly)
                 {
                     UE_LOG(LogTemp,Display,TEXT("Sabarmati bed planted samples=%d max drift=%.2f cm"),State->PlantedSamples,State->FootDrift);
                     if (State->PlantedSamples<3 || State->FootDrift>6.) return Fail(TEXT("planted foot drift during rise"));
+                    if (bWakeOnly)
+                    {
+                        UE_LOG(LogTemp,Display,TEXT("Grand City morning wake passed: unobstructed rise and grounded player control"));
+                        FPlatformMisc::RequestExitWithStatus(false,0);
+                        return false;
+                    }
                 }
                 if (bGenderReview)
                 {

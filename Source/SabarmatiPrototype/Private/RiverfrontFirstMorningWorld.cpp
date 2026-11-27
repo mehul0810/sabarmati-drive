@@ -362,8 +362,9 @@ FTransform FRiverfrontFirstMorningWorld::WakeEndView(bool bShowSleeper)
         const FVector Eye=At(-150,608,Upper+127);
         return FTransform((At(25,12,Upper+143)-Eye).Rotation(),Eye);
     }
-    const FVector Eye=At(104,392,Upper+157);
-    return FTransform((At(-110,577,Upper+75)-Eye).Rotation(),Eye);
+    // Stay on the bed side of the aisle as the partner waits beside the wardrobe.
+    const FVector Eye=At(-89,337,Upper+149);
+    return FTransform((At(-132,575,Upper+81)-Eye).Rotation(),Eye);
 }
 
 TArray<FVector> FRiverfrontFirstMorningWorld::ExitRoute()
