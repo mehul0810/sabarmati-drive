@@ -81,8 +81,11 @@ void ARiverfrontPlayerController::LoadSites()
 }
 bool ARiverfrontPlayerController::CanRestAtBed() const
 {
-    return bLifeActive && !bWaking && !bCitySites && Cast<ARiverfrontCharacter>(GetPawn())
-        && FVector::DistSquared(GetPawn()->GetActorLocation(),FRiverfrontFirstMorningWorld::Bedside())<FMath::Square(105.);
+    const auto* Resident=Cast<ARiverfrontCharacter>(GetPawn());
+    if (!bLifeActive || bWaking || bCitySites || !Resident) return false;
+    const FVector Position=Resident->GetActorLocation();
+    return FVector::DistSquared(Position,FRiverfrontFirstMorningWorld::Bedside())<FMath::Square(105.)
+        || FVector::DistSquared(Position,FRiverfrontFirstMorningWorld::HomePoint(-218,445,95))<FMath::Square(86.);
 }
 
 ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::FindInteraction() const
@@ -91,7 +94,7 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
     if (!Pawn || IsShowingMenu() || bWaking || bShowering || bPartnerChanging || HomeScene!=EHomeScene::None) return {};
     const auto* Walker=Cast<ARiverfrontCharacter>(Pawn);
     const bool bDriving=Pawn->IsA<ARiverfrontCar>();
-    if (!bDriving && (!Walker || !Walker->CanUseWorldInteraction())) return {};
+    if (!bDriving && (!Walker || Walker->bIsCrouched || !Walker->CanUseWorldInteraction())) return {};
 
     const FVector Origin=Pawn->GetActorLocation();
     const FVector Eye=Origin+FVector(0,0,55.);
@@ -122,7 +125,13 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
         BestScore=FMath::Max(Score,BestScore);
         Best=MoveTemp(Candidate);
     };
-    if (CanRestAtBed()) Consider({EInteraction::Bed,nullptr,INDEX_NONE,FRiverfrontFirstMorningWorld::Bedside()+FVector(0,0,36)},105.,true);
+    if (CanRestAtBed())
+    {
+        const FVector Side=FRiverfrontFirstMorningWorld::Bedside();
+        const FVector Foot=FRiverfrontFirstMorningWorld::HomePoint(FMath::Clamp(Origin.X-FRiverfrontFirstMorningWorld::HomePoint(0,0,0).X,-257.,-179.),445,95);
+        const FVector Nearest=FVector::DistSquared(Origin,Foot)<FVector::DistSquared(Origin,Side) ? Foot : Side;
+        Consider({EInteraction::Bed,nullptr,INDEX_NONE,Nearest+FVector(0,0,36)},105.,true);
+    }
     if (Walker && bLifeActive && !bCitySites && Walker->GetCharacterMovement()->IsMovingOnGround())
     {
         const auto Home = [&](EInteraction Kind, const FVector& Point, double Reach)

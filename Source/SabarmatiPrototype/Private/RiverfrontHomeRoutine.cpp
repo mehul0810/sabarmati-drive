@@ -173,6 +173,7 @@ void ARiverfrontPlayerController::EndHomeScene()
         DraftPhoto.Reset();
     }
     bPhotoRequested = false;
+    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest;
     HomeScene = EHomeScene::None;
     GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (auto* Walker = SceneWalker.Get()) Walker->LeaveSeatedPose();
@@ -180,7 +181,7 @@ void ARiverfrontPlayerController::EndHomeScene()
     SceneWalker.Reset();
     ScenePartner.Reset();
     SetIgnoreMoveInput(false);
-    SetIgnoreLookInput(false);
+    if (bLookWasLocked) SetIgnoreLookInput(false);
     if (auto* Camera = HomeSceneCamera.Get())
     {
         if (GetPawn() && !GetWorld()->bIsTearingDown) SetViewTargetWithBlend(GetPawn(),.3f);

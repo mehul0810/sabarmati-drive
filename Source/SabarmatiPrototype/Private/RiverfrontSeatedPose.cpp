@@ -3,6 +3,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "TwoBoneIK.h"
+#include "GameFramework/SpringArmComponent.h"
 
 void ARiverfrontCharacter::ReachSeated(FName Upper, FName Middle, FName End, const FVector& Point, const FVector& Pole)
 {
@@ -60,6 +61,78 @@ bool ARiverfrontCharacter::SitInPlace(const FVector& Seat, double Yaw)
     return true;
 }
 
+bool ARiverfrontCharacter::BeginBedRest(const FVector& Seat)
+{
+    if (bSharedSeated || bLyingOnBed || bIsCrouched || !SupportsClothingChange()) return false;
+    auto* Body=GetMesh();
+    BeforeSharedSeat=Body->GetRelativeTransform();
+    SetFittingPose(true);
+    if (!PreparePosedMesh()) { SetFittingPose(false); return false; }
+    for (int32 I=0; I<2; ++I) RestFeet[I]=Body->GetSocketLocation(I ? TEXT("Footr") : TEXT("Footl"));
+    SeatOrigin=Seat;
+    SeatFacing=FRotator(0.,-90.,0.);
+    bSharedSeated=true;
+    SampleBedRest(0.f,0.f);
+    return true;
+}
+
+void ARiverfrontCharacter::SampleBedRest(float Sit, float Recline)
+{
+    if (!bSharedSeated || !ChangingMesh) return;
+    auto* Body=GetMesh();
+    const FTransform Standing=BeforeSharedSeat*GetRootComponent()->GetComponentTransform();
+    const FVector Scale=Standing.GetScale3D();
+    ChangingMesh->CopyPoseFromSkeletalComponent(Body);
+    const FVector Hip=Body->GetSocketTransform(TEXT("Pelvis"),RTS_Component).GetLocation();
+    const FVector Head=Body->GetSocketTransform(TEXT("Head"),RTS_Component).GetLocation();
+    const FVector Forward=SeatFacing.Vector(), Up=FVector::UpVector;
+    const FVector ForwardAxis=SeatFacing.RotateVector(FVector::RightVector);
+    const double Transfer=FMath::Sin(PI*Sit);
+    const FQuat Upright=FQuat(ForwardAxis,FMath::DegreesToRadians(17.*Transfer))*Standing.GetRotation();
+    // Lower the pelvis onto the near edge before letting the shoulders roll back.
+    const FQuat Supine=FQuat(ForwardAxis,FMath::DegreesToRadians(-85.))*Standing.GetRotation();
+    const FQuat Orientation=FQuat::Slerp(Upright,Supine,Recline);
+    const FVector Pillow=SeatOrigin-Forward*151.+Up*15.;
+    const FVector LyingHip=Pillow-Supine.RotateVector((Head-Hip)*Scale);
+    FVector Pelvis=FMath::Lerp(Standing.TransformPosition(Hip),SeatOrigin+Up*13.,Sit)+Forward*7.*Transfer;
+    Pelvis=FMath::Lerp(Pelvis,LyingHip,Recline);
+    Body->SetWorldLocationAndRotation(Pelvis-Orientation.RotateVector(Hip*Scale),Orientation);
+    if (IsPlayerControlled())
+        Arm->TargetOffset=FVector(0,0,54)+(Pelvis-Standing.TransformPosition(Hip))*.78;
+    for (int32 I=0; I<2; ++I)
+    {
+        const bool Right=I==1;
+        const double Side=Right ? 1. : -1.;
+        const float Lift=FMath::SmoothStep(Right?.08f:0.f,Right?1.f:.92f,Recline);
+        const FVector End=SeatOrigin+SeatFacing.RotateVector(FVector(4.,Side*12.,12.));
+        // Draw each foot back in turn before the hips take weight on the edge.
+        // Keep the planted ankle still while the other heel clears the floor.
+        const float Step=FMath::SmoothStep(Right?.34f:.02f,Right?.78f:.38f,Sit);
+        FVector Plant=SeatOrigin+SeatFacing.RotateVector(FVector(30.,Side*12.,0.));
+        Plant.Z=RestFeet[I].Z;
+        Plant=FMath::Lerp(RestFeet[I],Plant,Step)+Up*(6.*FMath::Sin(PI*Step));
+        const FVector Foot=FMath::Lerp(Plant,End,Lift)+Up*(28.*FMath::Sin(PI*Lift));
+        const FName Ankle=Right ? TEXT("Footr") : TEXT("Footl");
+        ReachSeated(Right?TEXT("Hipr"):TEXT("Hipl"),Right?TEXT("Kneer"):TEXT("Kneel"),Ankle,
+            Foot,Foot+Forward*(85.*(1.-Lift))+Up*(42.+65.*Lift));
+        auto AnklePose=ChangingMesh->GetBoneTransformByName(Ankle,EBoneSpaces::ComponentSpace);
+        const FQuat Neutral=Body->GetSocketTransform(Ankle,RTS_Component).GetRotation();
+        AnklePose.SetRotation(Orientation.Inverse()*FQuat::Slerp(Standing.GetRotation(),Supine,Lift)*Neutral);
+        ChangingMesh->SetBoneTransformByName(Ankle,AnklePose,EBoneSpaces::ComponentSpace);
+        const FName HandName=Right?TEXT("Handr"):TEXT("Handl");
+        const FVector Free=Standing.TransformPosition(Body->GetSocketTransform(HandName,RTS_Component).GetLocation());
+        const FVector Lap=SeatOrigin+SeatFacing.RotateVector(FVector(24.,Side*15.,22.));
+        const FVector Brace=SeatOrigin+SeatFacing.RotateVector(FVector(-32.,Side*28.,7.));
+        const FVector Rest=Pelvis+Forward*4.+ForwardAxis*(Side*23.)+Up*7.;
+        const FVector Hand=FMath::Lerp(FMath::Lerp(Free,Lap,Sit),
+            FMath::Lerp(Brace,Rest,FMath::SmoothStep(.42f,1.f,Recline)),FMath::SmoothStep(0.f,.48f,Recline));
+        ReachSeated(Right?TEXT("Shoulderr"):TEXT("Shoulderl"),Right?TEXT("Elbowr"):TEXT("Elbowl"),HandName,
+            Hand,Hand-Forward*21.+ForwardAxis*(Side*30.));
+    }
+    ChangingMesh->RefreshBoneTransforms();
+    ChangingMesh->RefreshFollowerComponents();
+}
+
 FVector ARiverfrontCharacter::BedBone(FName Bone) const
 {
     return ChangingMesh ? ChangingMesh->GetSocketLocation(Bone) : GetMesh()->GetSocketLocation(Bone);
@@ -105,6 +178,7 @@ void ARiverfrontCharacter::LeaveSeatedPose()
 {
     if (!bSharedSeated) return;
     bSharedSeated = false;
+    if (IsPlayerControlled()) Arm->TargetOffset=FVector(0,0,54);
     GetMesh()->SetRelativeTransform(BeforeSharedSeat);
     SetFittingPose(false);
 }

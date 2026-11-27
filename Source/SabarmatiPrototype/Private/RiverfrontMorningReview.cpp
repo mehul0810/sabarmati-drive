@@ -6,6 +6,7 @@
 #include "RiverfrontCharacter.h"
 #include "RiverfrontGameMode.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "RiverfrontFirstMorningWorld.h"
 #include "RiverfrontLifeProfile.h"
@@ -257,6 +258,11 @@ void ARiverfrontPlayerController::RunMorningReview()
     {
         UE_LOG(LogTemp,Error,TEXT("Morning review failed initial save or folder check: %s, continue=%d, profile=%d"),*Folder,bContinue,HasLocalProfile());
         FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("GrandPosture")))
+    {
+        RunPostureReview(Folder);
         return;
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("SabarmatiBedReview")))
@@ -1448,21 +1454,21 @@ void ARiverfrontPlayerController::RunMorningReview()
             }
             case EMorningStep::BedsideInput:
             {
-                if (!bWaking)
+                if (HomeScene!=EHomeScene::BedRest)
                 {
                     if (Age>3.) return Fail(TEXT("repeat sleep input"));
                     if (Overlay) PressMorningButton(Overlay,TEXT("BedSleep"));
                     else GameKey(EKeys::E);
                     return true;
                 }
-                if (!Walker->IsLyingOnBed() || FVector::Dist(Walker->GetAvatarMesh()->GetSocketLocation(TEXT("Head")),
-                    FRiverfrontFirstMorningWorld::Pillow())>5.) return Fail(TEXT("repeat sleep pose"));
-                if (Walker->GetBedTime()<.48f) return true;
+                if (Age>15.) return Fail(TEXT("repeat sleep approach"));
+                if (RestProgress<1.98f) return true;
+                if (!Walker->IsSeatedInPlace()) return Fail(TEXT("repeat sleep pose"));
                 Shot(TEXT("08-male-sleep"));
                 Next(EMorningStep::RestAgain); break;
             }
             case EMorningStep::RestAgain:
-                if (bWaking || (GetViewTarget()!=Walker && Age<7.)) return true;
+                if (HomeScene==EHomeScene::BedRest || (GetViewTarget()!=Walker && Age<7.)) return true;
                 if (Walker->IsLyingOnBed() || GetViewTarget()!=Walker || !Walker->GetCharacterMovement()->IsMovingOnGround())
                     return Fail(TEXT("bedside control after second wake"));
                 UE_LOG(LogTemp,Display,TEXT("Sabarmati wardrobe review passed: browse and buy without equipping, remove, cancel, persist base layer, hold, put back, reopen, wear, retain top and watch, remove jeans one foot at a time, carry and wear purchased denim, pullover and bedside rest."));
@@ -2138,6 +2144,152 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
         }));
 }
 
+void ARiverfrontPlayerController::RunPostureReview(const FString& Folder)
+{
+    enum class EStep { Title, Wake, Down, Blocked, Clear, Enter, Sitting, Lie, Rest, Leave, Interrupted, Recovered, Sleep, Walk };
+    struct FReview
+    {
+        EStep Step=EStep::Title;
+        double Mark=0., Started=FPlatformTime::Seconds(), Last=0.;
+        TWeakObjectPtr<AActor> Ceiling;
+        FString Trace;
+        bool bShot=false;
+        FVector WalkFrom;
+        int64 Minute=0;
+    };
+    const bool Old=FParse::Param(FCommandLine::Get(),TEXT("PostureBaseline"));
+    const bool Female=FParse::Param(FCommandLine::Get(),TEXT("BedReviewArjun"));
+    auto State=MakeShared<FReview>();
+    State->Trace=TEXT("stage,t,ms,actorX,actorY,actorZ,half,hipX,hipY,hipZ,headX,headY,headZ,leftX,leftY,leftZ,rightX,rightY,rightZ,cameraX,cameraY,cameraZ,otherHipX,otherHipY,otherHipZ\n");
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,State,Folder,Old,Female](float)
+    {
+        const double Now=FPlatformTime::Seconds(), Age=Now-State->Mark;
+        const auto End=[&](bool Pass,const TCHAR* Why)
+        {
+            FFileHelper::SaveStringToFile(State->Trace,*(Folder/TEXT("posture.csv")));
+            UE_LOG(LogTemp,Display,TEXT("Grand City posture %s at %d: %s"),Pass?TEXT("passed"):TEXT("failed"),int(State->Step),Why);
+            FPlatformMisc::RequestExitWithStatus(false,Pass?0:1); return false;
+        };
+        if (Now-State->Started>110.) return End(false,TEXT("timeout"));
+        const auto Next=[&](EStep Step){ State->Step=Step; State->Mark=Now; State->bShot=false; };
+        const auto Click=[&](FName Tag){return PressMorningButton(Overlay,Tag);};
+        const auto Shot=[&](const TCHAR* Tag){if (!State->bShot){ FScreenshotRequest::RequestScreenshot(Folder/Tag,true,false,false,FIntRect(),true); State->bShot=true;}};
+        const auto Key=[&](FKey Code,EInputEvent Event)
+        {
+            InputKey(FInputKeyEventArgs(GetWorld()->GetGameViewport()->Viewport,FInputDeviceId::CreateFromInternalId(0),Code,Event,FPlatformTime::Cycles64()));
+        };
+        auto* W=Cast<ARiverfrontCharacter>(GetPawn());
+        const auto* Mode=GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+        auto* District=Mode ? Mode->GetDistrict() : nullptr;
+        if (W && Partner.IsValid() && State->Step>=EStep::Down)
+        {
+            const auto V=[](FVector A){return FString::Printf(TEXT(",%.2f,%.2f,%.2f"),A.X,A.Y,A.Z);};
+            State->Trace+=FString::Printf(TEXT("%d,%.4f,%.3f"),int(State->Step),Age,1000.*(Now-State->Last))+V(W->GetActorLocation())
+                +FString::Printf(TEXT(",%.2f"),W->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())+V(W->BedBone(TEXT("Pelvis")))
+                +V(W->BedBone(TEXT("Head")))+V(W->BedBone(TEXT("Footl")))+V(W->BedBone(TEXT("Footr")))
+                +V(PlayerCameraManager->GetCameraLocation())+V(Partner->BedBone(TEXT("Pelvis")))+TEXT("\n");
+        }
+        State->Last=Now;
+        switch (State->Step)
+        {
+        case EStep::Title:
+            if (!HasLocalProfile())
+            {
+                auto Name=FindMorningControl(Overlay,TEXT("MorningName"));
+                if (!Name) break;
+                if (Female && !Click(TEXT("ProfileGenderFemale"))) return End(false,TEXT("select female"));
+                StaticCastSharedPtr<SEditableTextBox>(Name)->SetText(FText::FromString(TEXT("Posture Review")));
+                if (!Click(TEXT("MorningCreateProfile"))) return End(false,TEXT("create"));
+                break;
+            }
+            if (Click(TEXT("MorningStart"))) Next(EStep::Wake);
+            break;
+        case EStep::Wake:
+            if (bWaking || !W || !Partner.IsValid() || !W->GetCharacterMovement()->IsMovingOnGround() || Age<5.) break;
+            if (W->GetAvatarGender()!=(Female ? ERiverfrontGender::Female : ERiverfrontGender::Male)
+                || Partner->GetAvatarGender()==W->GetAvatarGender()) return End(false,TEXT("profile roles"));
+            SetControlRotation(FRotator(-11,-155,0));
+            Key(EKeys::LeftControl,IE_Pressed); Next(EStep::Down); break;
+        case EStep::Down:
+            if (Age>.7) Shot(TEXT("crouch.png"));
+            if (Age<1.1) break;
+            if (!Old && !W->bIsCrouched) return End(false,TEXT("crouch key"));
+            if (!Old)
+            {
+                auto* Block=GetWorld()->SpawnActor<AActor>();
+                auto* Box=NewObject<UBoxComponent>(Block);
+                Block->SetRootComponent(Box); Block->AddInstanceComponent(Box);
+                Box->SetBoxExtent(FVector(58,58,5)); Box->SetCollisionProfileName(TEXT("BlockAll"));
+                Box->SetWorldLocation(W->GetActorLocation()+FVector(0,0,148.-W->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+                Box->RegisterComponent(); State->Ceiling=Block;
+            }
+            Key(EKeys::LeftControl,IE_Released); Next(EStep::Blocked); break;
+        case EStep::Blocked:
+            if (Age<.55) break;
+            if (!Old && !W->bIsCrouched) return End(false,TEXT("stood through ceiling"));
+            if (State->Ceiling.IsValid()) State->Ceiling->Destroy();
+            Next(EStep::Clear); break;
+        case EStep::Clear:
+            if (Age>.75) Shot(TEXT("standing.png"));
+            if (Age<1.05) break;
+            if (W->bIsCrouched) return End(false,TEXT("did not stand after clearance"));
+            SetControlRotation(FRotator(-8,166,0)); UpdateInteractionPrompt(); Interact();
+            if (!Click(Old ? TEXT("BedRomance") : Female ? TEXT("BedSitLeft") : TEXT("BedSitRight"))) return End(false,TEXT("bed entry"));
+            State->Minute=District->GetClock().Minute;
+            Next(EStep::Enter); break;
+        case EStep::Enter:
+            if (Age>.6) Shot(TEXT("approach.png"));
+            if (Age<7.5 || (!Old && RestPhase!=ERestPhase::Seated && Age<14.)) break;
+            Next(EStep::Sitting); break;
+        case EStep::Sitting:
+            if (Age>.2) Shot(TEXT("seated.png"));
+            if (Age<2.) break;
+            if (Old) { if (!Click(TEXT("BedLeave"))) return End(false,TEXT("baseline exit")); Next(EStep::Walk); }
+            else { if (!IsShowingMenu()) Interact(); if (!Click(TEXT("RestRecline"))) return End(false,TEXT("lie down")); Next(EStep::Lie); }
+            break;
+        case EStep::Lie:
+            if (Age>1.) Shot(TEXT("lying-down.png"));
+            if (Age>3.5) Next(EStep::Rest); break;
+        case EStep::Rest:
+            Shot(TEXT("settled.png"));
+            if (Age<3.) break;
+            if (District->GetClock().Minute-State->Minute>55) return End(false,TEXT("unrequested clock advance"));
+            TogglePauseMenu();
+            Next(EStep::Leave); break;
+        case EStep::Leave:
+            if (Age>1.4) Shot(TEXT("getting-up.png"));
+            if (Age<4.) break;
+            if (IsMoveInputIgnored() || IsShowingMenu() || HomeScene!=EHomeScene::None) return End(false,TEXT("release control"));
+            SetControlRotation(FRotator(-12,90,0));
+            if (UpdateInteractionPrompt().Action!=TEXT("Use bedside")) return End(false,TEXT("bed target from foot"));
+            Interact();
+            if (!Click(Female ? TEXT("BedSitLeft") : TEXT("BedSitRight"))) return End(false,TEXT("re-enter from foot"));
+            Next(EStep::Interrupted); break;
+        case EStep::Interrupted:
+            if (Age>7.) return End(false,TEXT("interruption setup"));
+            if (RestPhase!=ERestPhase::Sit || RestProgress<.36f) break;
+            TogglePauseMenu(); Next(EStep::Recovered); break;
+        case EStep::Recovered:
+            if (HomeScene!=EHomeScene::None || IsMoveInputIgnored()) break;
+            UpdateInteractionPrompt(); Interact();
+            if (!Click(TEXT("BedSleep"))) return End(false,TEXT("explicit sleep choice"));
+            State->Minute=District->GetClock().Minute;
+            Next(EStep::Sleep); break;
+        case EStep::Sleep:
+            if (Age>18.) return End(false,TEXT("sleep and wake timeout"));
+            if (HomeScene!=EHomeScene::None) break;
+            if (IsMoveInputIgnored() || District->GetClock().Minute<State->Minute+60) return End(false,TEXT("explicit sleep and regain control"));
+            Next(EStep::Walk); break;
+        case EStep::Walk:
+            if (State->WalkFrom.IsZero()) State->WalkFrom=W->GetActorLocation();
+            W->AddMovementInput(FVector::ForwardVector);
+            if (Age>1.2) return End(FVector::Dist2D(W->GetActorLocation(),State->WalkFrom)>20.,TEXT("ordinary movement after activity"));
+            break;
+        }
+        return true;
+    }));
+}
+
 void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
 {
     enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
@@ -2305,10 +2457,10 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                     -(GetWorld()->GetTimeSeconds()-Check->StartWorldTime)*RiverfrontCalendar::GameMinutesPerSecond)>3.
                 || RiverfrontLife::Load(ProfileSlot)->SharedPartnerActivities!=Check->Shared+3)
                 return Fail(TEXT("end scenes, clock and relationship persistence"));
-            if (!Bed() || !Click(TEXT("BedSleep")) || !bWaking) return Fail(TEXT("original sleep choice"));
+            if (!Bed() || !Click(TEXT("BedSleep")) || HomeScene!=EHomeScene::BedRest) return Fail(TEXT("original sleep choice"));
             Check->Step=EVisit::Sleep; break;
         case EVisit::Sleep:
-            if (bWaking) return true;
+            if (HomeScene==EHomeScene::BedRest) return true;
             if (FParse::Param(FCommandLine::Get(),TEXT("BedReviewLayers")))
             {
                 Check->Step=EVisit::Clothes;

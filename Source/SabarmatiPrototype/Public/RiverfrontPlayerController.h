@@ -140,7 +140,7 @@ private:
     bool bShowering = false;
     FTimerHandle ShowerTimer;
     TWeakObjectPtr<ACameraActor> ShowerCamera;
-    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance };
+    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance, BedRest };
     EHomeScene HomeScene = EHomeScene::None;
     class ARiverfrontCharacter* HomeWalker() const;
     bool StartHomeScene(EHomeScene Scene);
@@ -149,6 +149,17 @@ private:
     void OpenBedMenu();
     void ChooseBedScene(EHomeScene Scene);
     void StartBedSleep();
+    enum class ERestPhase : uint8 { Approach, Sit, Seated, Recline, Settled, Rise };
+    ERestPhase RestPhase = ERestPhase::Approach;
+    float RestProgress = 0.f;
+    float RestApproachTime = 0.f;
+    bool bReachedFarAisle = false;
+    bool bLeftBed = false, bRestTogether = false, bSleepAfterRest = false;
+    void StartBedRest(bool Left, bool Sleep);
+    void UpdateBedRest(float DeltaSeconds);
+    void ChooseRest(bool LieDown, bool Sleep);
+    void OpenRestChoices();
+    void RiseFromBed();
     void EndBedVisit();
     void UpdateBedActivity();
     FString BedPrompt() const;
@@ -286,6 +297,7 @@ private:
 #if !UE_BUILD_SHIPPING
     void RunMorningReview();
     void RunBedActivitiesReview(const FString& Folder);
+    void RunPostureReview(const FString& Folder);
     void RunPartnerReview(bool bContinue, const FString& Folder);
     void RunHomeRoutineReview(bool bContinue, const FString& Folder);
     void RunAwarenessReview();

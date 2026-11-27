@@ -52,6 +52,8 @@ public:
     void SetFittingPose(bool bFitting);
     bool SitInPlace(const FVector& Seat, double Yaw);
     void LeaveSeatedPose();
+    bool BeginBedRest(const FVector& Seat);
+    void SampleBedRest(float Sit, float Recline);
     bool IsSeatedInPlace() const { return bSharedSeated; }
     void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw);
     FVector BedBone(FName Bone) const;
@@ -119,6 +121,7 @@ private:
     bool bSharedSeated = false;
     FTransform BeforeSharedSeat;
     FTransform SeatedHead, SeatedSpine;
+    FVector RestFeet[2];
     FRotator SeatFacing;
     FVector SeatOrigin;
     void ReachSeated(FName Upper, FName Middle, FName End, const FVector& Point, const FVector& Pole);

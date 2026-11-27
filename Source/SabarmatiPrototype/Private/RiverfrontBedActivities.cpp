@@ -15,6 +15,8 @@ void ARiverfrontPlayerController::OpenBedMenu()
 {
     if (!CanRestAtBed() || HomeScene != EHomeScene::None) return;
     TArray<FRiverfrontLifeChoice> Choices;
+    Choices.Add({TEXT("BedSitLeft"), TEXT("Sit on the left side"), FSimpleDelegate::CreateUObject(this,&ThisClass::StartBedRest,true,false)});
+    Choices.Add({TEXT("BedSitRight"), TEXT("Sit on the right side"), FSimpleDelegate::CreateUObject(this,&ThisClass::StartBedRest,false,false)});
     Choices.Add({TEXT("BedSleep"), TEXT("Sleep until morning"), FSimpleDelegate::CreateUObject(this,&ThisClass::StartBedSleep)});
     const auto* Person = Partner.Get();
     const bool bTogether = Person && FVector::DistSquared(GetPawn()->GetActorLocation(),Person->GetActorLocation()) <= FMath::Square(425.)
@@ -41,8 +43,7 @@ void ARiverfrontPlayerController::OpenBedMenu()
 
 void ARiverfrontPlayerController::StartBedSleep()
 {
-    ResumeDrive();
-    if (CanRestAtBed()) PlayWakeup();
+    StartBedRest(false,true);
 }
 
 void ARiverfrontPlayerController::ChooseBedScene(EHomeScene Scene)
@@ -63,6 +64,8 @@ void ARiverfrontPlayerController::EndBedVisit()
 
 FString ARiverfrontPlayerController::BedPrompt() const
 {
+    if (HomeScene == EHomeScene::BedRest)
+        return RestPhase==ERestPhase::Seated || RestPhase==ERestPhase::Settled ? TEXT("Bedside choices") : TEXT("Getting comfortable · Esc to get up");
     if (HomeScene == EHomeScene::PillowFight)
         return PillowBeat == EPillowBeat::Ready ? TEXT("Swing pillow · Esc for truce") : TEXT("Dodge the reply · Esc for truce");
     if (HomeScene == EHomeScene::Romance) return TEXT("Evening choices");
@@ -72,6 +75,7 @@ FString ARiverfrontPlayerController::BedPrompt() const
 void ARiverfrontPlayerController::BedInteract()
 {
     if (IsShowingMenu()) return;
+    if (HomeScene == EHomeScene::BedRest) { OpenRestChoices(); return; }
     if (HomeScene == EHomeScene::PillowFight)
     {
         if (PillowBeat == EPillowBeat::Ready)
@@ -88,6 +92,7 @@ void ARiverfrontPlayerController::BedInteract()
 
 void ARiverfrontPlayerController::UpdateBedActivity()
 {
+    if (HomeScene == EHomeScene::BedRest) { UpdateBedRest(GetWorld()->GetDeltaSeconds()); return; }
     if (!SceneWalker.IsValid() || !ScenePartner.IsValid() || GetPawn() != SceneWalker.Get())
     {
         EndHomeScene();
