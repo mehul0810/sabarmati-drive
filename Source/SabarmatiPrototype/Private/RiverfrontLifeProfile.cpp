@@ -457,4 +457,13 @@ FText RiverfrontLife::CompletePrintDelivery(const FString& Slot)
     });
 }
 
+FText RiverfrontLife::RecordPartnerActivity(const FString& Slot)
+{
+    return Update(Slot, [](URiverfrontLocalProfile& Profile)
+    {
+        if (Profile.SharedPartnerActivities < MAX_int32) ++Profile.SharedPartnerActivities;
+        return FText::GetEmpty();
+    });
+}
+
 #undef LOCTEXT_NAMESPACE

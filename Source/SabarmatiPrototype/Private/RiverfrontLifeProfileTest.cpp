@@ -46,6 +46,8 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestEqual(TEXT("starting cash"), Profile->CashRupees, int64(100000));
     TestEqual(TEXT("starting bank"), Profile->BankRupees, int64(500000));
     TestEqual(TEXT("existing profile retains the original avatar"), Profile->AvatarGender, ERiverfrontGender::Male);
+    TestEqual(TEXT("legacy profile starts fully connected"), Profile->PartnerConnection, 100);
+    TestEqual(TEXT("legacy profile starts without recorded activities"), Profile->SharedPartnerActivities, 0);
     TestFalse(TEXT("wake pending"), Profile->bFirstMorningSeen);
     TestTrue(TEXT("reference catalogue"), RiverfrontLife::Catalog().Num() >= 4);
     TestTrue(TEXT("unowned watch cannot be equipped"), !Dress(Slot, EAction::Take, TEXT("watch")).IsEmpty());
@@ -115,6 +117,7 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestTrue(TEXT("pick up watch"), Dress(Slot,EAction::Take,TEXT("watch")).IsEmpty());
     TestTrue(TEXT("put on watch"), Dress(Slot,EAction::PutOn,TEXT("watch")).IsEmpty());
     TestTrue(TEXT("set complexion"), RiverfrontLife::SetAppearanceTone(Slot, TEXT("umber")).IsEmpty());
+    TestTrue(TEXT("save a shared partner activity"), RiverfrontLife::RecordPartnerActivity(Slot).IsEmpty());
     TestTrue(TEXT("change avatar in an existing profile"), RiverfrontLife::SetAvatarGender(Slot, ERiverfrontGender::Female).IsEmpty());
     TestTrue(TEXT("choose cropped haircut"), RiverfrontLife::SetCroppedHair(Slot, true).IsEmpty());
     TestTrue(TEXT("save apartment checkpoint"), RiverfrontLife::SaveCheckpoint(Slot, TEXT("riverfront"), FVector(100, 200, 125), 70.f));
@@ -134,6 +137,8 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestEqual(TEXT("delivery count"), Profile->CompletedPrintDeliveries, 1);
     TestEqual(TEXT("accessory persisted"), Profile->EquippedAccessory, FName(TEXT("watch")));
     TestEqual(TEXT("chosen avatar survives wardrobe edits and reopening"), Profile->AvatarGender, ERiverfrontGender::Female);
+    TestEqual(TEXT("connection survives avatar and wardrobe changes"), Profile->PartnerConnection, 100);
+    TestEqual(TEXT("shared activity survives avatar and wardrobe changes"), Profile->SharedPartnerActivities, 1);
     TestTrue(TEXT("cropped hairstyle survives reopening"), Profile->bCroppedHair);
     TestEqual(TEXT("complexion persisted"), Profile->AppearanceTone, FName(TEXT("umber")));
     TestTrue(TEXT("wake complete and saved"), Profile->bFirstMorningSeen && Profile->bHasLifeCheckpoint);
@@ -146,6 +151,8 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     Profile = RiverfrontLife::Load(Fresh);
     if (!TestNotNull(TEXT("reload new player"), Profile)) return false;
     TestEqual(TEXT("avatar chosen at creation"), Profile->AvatarGender, ERiverfrontGender::Female);
+    TestEqual(TEXT("fresh profile starts fully connected"), Profile->PartnerConnection, 100);
+    TestEqual(TEXT("fresh profile has its own activity history"), Profile->SharedPartnerActivities, 0);
     TestEqual(TEXT("new player cash"), Profile->CashRupees, int64(100000));
     TestEqual(TEXT("new player bank"), Profile->BankRupees, int64(500000));
     Profile->CashRupees = 30;

@@ -44,6 +44,8 @@ public:
     UPROPERTY(SaveGame) float CheckpointYaw = 0.f;
     UPROPERTY(SaveGame) bool bPrintDeliveryActive = false;
     UPROPERTY(SaveGame) int32 CompletedPrintDeliveries = 0;
+    UPROPERTY(SaveGame) int32 PartnerConnection = 100;
+    UPROPERTY(SaveGame) int32 SharedPartnerActivities = 0;
 
     // A legacy save can omit fields equal to its original class defaults.
     UPROPERTY(SaveGame)

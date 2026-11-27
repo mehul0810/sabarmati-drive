@@ -70,4 +70,5 @@ namespace RiverfrontLife
     bool SaveCheckpoint(const FString& Slot, FName District, FVector Location, float Yaw, bool bFinishedWakeup = true);
     FText StartPrintDelivery(const FString& Slot);
     FText CompletePrintDelivery(const FString& Slot);
+    FText RecordPartnerActivity(const FString& Slot);
 }
