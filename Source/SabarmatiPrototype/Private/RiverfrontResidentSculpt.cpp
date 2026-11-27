@@ -177,7 +177,7 @@ bool SculptWardrobe()
 
 // The wardrobe shares hm08 skin UVs. Transfer only matching anatomical vertices
 // so apparel-specific source vertex order and UV seams can vary freely.
-const FName ExpressionNames[] = {TEXT("EveningBlink"), TEXT("EveningSmile"), TEXT("EveningHandL"), TEXT("EveningHandR")};
+const FName ExpressionNames[] = {TEXT("EveningBlink"), TEXT("EveningSmile"), TEXT("EveningHandL"), TEXT("EveningHandR"), TEXT("EveningGazeL"), TEXT("EveningGazeR")};
 
 struct FExpressionVertex
 {
@@ -207,28 +207,33 @@ bool BakeExpressions(USkeletalMesh& Mesh, const TMultiMap<FIntPoint,FExpressionV
         const auto UV=Attr.GetVertexInstanceUVs();
         const auto Slots=Attr.GetPolygonGroupMaterialSlotNames();
         const auto Positions=Geometry->GetVertexPositions();
-        int32 Counts[4]={};
+        int32 Counts[UE_ARRAY_COUNT(ExpressionNames)]={};
         for (const FVertexID Vertex : Geometry->Vertices().GetElementIDs())
             for (auto& Target : Offsets) Target[Vertex]=FVector3f::ZeroVector;
         for (const FTriangleID Tri : Geometry->Triangles().GetElementIDs())
         {
             const FName Slot=Slots[Geometry->GetTrianglePolygonGroup(Tri)];
-            if (Slot!=TEXT("skin") && Slot!=TEXT("lips")) continue;
+            const bool Eye=Slot==TEXT("iris") || Slot==TEXT("sclera");
+            if (!Eye && Slot!=TEXT("skin") && Slot!=TEXT("lips")) continue;
             for (const FVertexInstanceID Corner : Geometry->GetTriangleVertexInstances(Tri))
             {
                 const FVertexID Vertex=Geometry->GetVertexInstanceVertex(Corner);
+                float Nearest[UE_ARRAY_COUNT(ExpressionNames)];
+                for (float& Distance : Nearest) Distance=36.f;
                 for (auto It=Rows.CreateConstKeyIterator(ChartKey(UV.Get(Corner,0))); It; ++It)
                 {
                     const auto& Row=It.Value();
-                    if (FVector3f::DistSquared(Positions[Vertex],Row.Neutral)>36.f) continue;
+                    const float Distance=FVector3f::DistSquared(Positions[Vertex],Row.Neutral);
+                    if (Eye!=(Row.Shape>=4) || Distance>=Nearest[Row.Shape]) continue;
+                    Nearest[Row.Shape]=Distance;
                     auto& Value=Offsets[Row.Shape][Vertex];
                     if (Value.IsNearlyZero()) ++Counts[Row.Shape];
                     Value=Row.Delta;
                 }
             }
         }
-        UE_LOG(LogTemp,Display,TEXT("Evening shapes %s LOD%d: lids=%d smile=%d left=%d right=%d"),
-            *Mesh.GetName(),LOD,Counts[0],Counts[1],Counts[2],Counts[3]);
+        UE_LOG(LogTemp,Display,TEXT("Evening shapes %s LOD%d: lids=%d smile=%d left=%d right=%d gaze=%d/%d"),
+            *Mesh.GetName(),LOD,Counts[0],Counts[1],Counts[2],Counts[3],Counts[4],Counts[5]);
         for (int32 Count : Counts) if (Count<15) return false;
         if (!Mesh.CommitMeshDescription(LOD)) return false;
     }

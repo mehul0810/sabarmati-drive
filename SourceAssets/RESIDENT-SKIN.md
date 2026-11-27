@@ -54,4 +54,4 @@ After importing fresh fitted outfits, run `Sabarmati.BuildResidentSculpts` in th
 
 ## Evening expressions
 
-Run `python3 Scripts/make-evening-expressions.py /path/to/hm08/base.obj /tmp/evening-shapes.txt` with NumPy installed. In the Unreal Editor console run `Sabarmati.BuildEveningExpressions /tmp/evening-shapes.txt`. This transfers the original eyelid, lip-corner and finger poses by the shared skin UVs to each fitted outfit, preserving the wardrobe skeleton. The generated table is an intermediate authoring file. The game uses the baked Unreal morph targets offline.
+Run `python3 Scripts/make-evening-expressions.py /path/to/hm08/base.obj /tmp/evening-shapes.txt` with NumPy installed. In the Unreal Editor console run `Sabarmati.BuildEveningExpressions /tmp/evening-shapes.txt`. This transfers the original eyelid, eye-direction, lip-corner and finger poses by the shared skin UVs to each fitted outfit, preserving the wardrobe skeleton. The generated table is an intermediate authoring file. The game uses the baked Unreal morph targets offline.

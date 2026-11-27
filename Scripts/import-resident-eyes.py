@@ -37,6 +37,7 @@ path = folder + "/" + name
 mat = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(name,folder,ue.Material,ue.MaterialFactoryNew())
 edit.delete_all_material_expressions(mat)
 mat.set_editor_property("used_with_skeletal_mesh", True)
+mat.set_editor_property("used_with_morph_targets", True)
 mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_EYE)
 mat.set_editor_property("use_material_attributes", True)
 

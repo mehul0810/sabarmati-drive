@@ -47,6 +47,7 @@ def main(base, output):
     if hashlib.sha256(base.read_bytes()).hexdigest() != '8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c':
         raise ValueError('Use the original hm08 OBJ listed in RESIDENT-SKIN.md')
     vertices, uvs, charts, helpers = [], [], defaultdict(set), defaultdict(set)
+    eye_charts = defaultdict(set)
     group = ''
     for line in base.read_text().splitlines():
         s = line.split()
@@ -58,11 +59,14 @@ def main(base, output):
             uvs.append([float(x) for x in s[1:3]])
         elif s[0] == 'g':
             group = s[1]
-        elif s[0] == 'f' and (group == 'body' or group.startswith('joint-l-finger')):
+        elif s[0] == 'f' and (group in ('body', 'helper-l-eye', 'helper-r-eye') or group.startswith('joint-l-finger')):
             for corner in s[1:]:
                 v, uv = [int(n)-1 for n in corner.split('/')[:2]]
                 if group == 'body':
                     charts[v].add(uv)
+                elif group.startswith('helper-'):
+                    eye_charts[v].add(uv)
+                    helpers[group].add(v)
                 else:
                     helpers[group].add(v)
     vertices = np.asarray(vertices)
@@ -70,7 +74,8 @@ def main(base, output):
                for j in range(1, 5)] for f in range(1, 6)]
     chains = np.asarray(chains)
     with output.open('w') as out:
-        for v, indices in sorted(charts.items()):
+        eye_pivots = {key: vertices[sorted(helpers[key])].mean(axis=0) for key in ('helper-l-eye','helper-r-eye')}
+        for v, indices in sorted({**charts, **eye_charts}.items()):
             point = vertices[v]
             x, y, z = point
             side = abs(x)
@@ -91,6 +96,14 @@ def main(base, output):
             if side > 3.65 and .95 < y < 2.65 and z > 1.45:
                 mirror = np.array([np.sign(x), 1., 1.])
                 ds['EveningHandL' if x > 0 else 'EveningHandR'] = hand_pose(point*mirror, chains)*mirror
+            if v in eye_charts:
+                ds.clear()
+                pivot = eye_pivots['helper-l-eye' if x > 0 else 'helper-r-eye']
+                rx, _, rz = point-pivot
+                for name, degrees in [('EveningGazeL', 17.), ('EveningGazeR', -17.)]:
+                    angle = np.deg2rad(degrees)
+                    ds[name] = np.array([rx*(np.cos(angle)-1.)+rz*np.sin(angle), 0.,
+                                         rz*(np.cos(angle)-1.)-rx*np.sin(angle)])
             for name, delta in ds.items():
                 if np.linalg.norm(delta) < .002:
                     continue
