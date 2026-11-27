@@ -10,7 +10,8 @@ class ARiverfrontPartner final : public ARiverfrontCharacter
 
 public:
     ARiverfrontPartner();
-    void MatchPlayer(ERiverfrontGender PlayerGender);
+    void MatchPlayer(ERiverfrontGender PlayerGender, FName PurchasedTop, bool bSleepwear);
+    void PreviewTop(FName Top);
     const TCHAR* PartnerName() const;
     void LookAtPlayer(ARiverfrontCharacter& Player);
     void StartWalk(ARiverfrontCharacter& Player);

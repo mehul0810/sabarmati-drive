@@ -119,14 +119,20 @@ void ApplyClock(URiverfrontLocalProfile& Profile, FRiverfrontClockState Clock)
     Profile.GameMinute = FMath::Max(Profile.GameMinute, Clock.Minute);
     Profile.bClockRunning = Clock.bRunning;
 }
+
+const FRiverfrontWearable* CatalogItem(const TArray<FRiverfrontWearable>& Items, FName Id)
+{
+    return Items.FindByPredicate([Id](const FRiverfrontWearable& Item)
+    {
+        return Item.Id == Id && Item.PriceRupees >= 0;
+    });
+}
 }
 
 const FRiverfrontWearable* RiverfrontLife::FindItem(FName Id)
 {
-    return RiverfrontLife::Catalog().FindByPredicate([Id](const FRiverfrontWearable& Item)
-    {
-        return Item.Id == Id && Item.PriceRupees >= 0;
-    });
+    if (const auto* Item = CatalogItem(Catalog(), Id)) return Item;
+    return CatalogItem(PartnerCatalog(), Id);
 }
 
 bool RiverfrontLife::IsPullover(FName Id)
@@ -145,6 +151,11 @@ FName RiverfrontLife::FittedItem(FName Id, ERiverfrontGender Gender)
 const TArray<FRiverfrontWearable>& RiverfrontLife::Catalog()
 {
     return GetDefault<URiverfrontWardrobeCatalog>()->Items;
+}
+
+const TArray<FRiverfrontWearable>& RiverfrontLife::PartnerCatalog()
+{
+    return GetDefault<URiverfrontWardrobeCatalog>()->PartnerItems;
 }
 
 FRiverfrontProfileSlot FRiverfrontProfileSlot::ForLaunch(const FString& Slot)
@@ -282,7 +293,7 @@ bool RiverfrontLife::MergeExploration(const FString& Slot, const FString& Displa
 
 FText RiverfrontLife::Buy(const FString& Slot, FName Id, bool bPayFromBank)
 {
-    const FRiverfrontWearable* Item = FindItem(Id);
+    const FRiverfrontWearable* Item = CatalogItem(Catalog(), Id);
     if (!Item) return LOCTEXT("UnknownItem", "This item is unavailable.");
     return Update(Slot, [&](URiverfrontLocalProfile& Profile)
     {
@@ -301,6 +312,48 @@ FText RiverfrontLife::Buy(const FString& Slot, FName Id, bool bPayFromBank)
                 : LOCTEXT("CashPurchase", "{0} · ₹{1} paid in cash");
             Profile.LastReceipt = FText::Format(Format, FText::FromString(Item->Label), Price(Item->PriceRupees)).ToString();
         }
+        return FText::GetEmpty();
+    });
+}
+
+FText RiverfrontLife::BuyForPartner(const FString& Slot, FName Id, bool bPayFromBank)
+{
+    const auto* Item = CatalogItem(PartnerCatalog(), Id);
+    if (!Item || Item->Slot != ERiverfrontWearSlot::Top) return LOCTEXT("PartnerUnavailable", "That partner garment is unavailable.");
+    return Update(Slot, [&](URiverfrontLocalProfile& Profile)
+    {
+        const ERiverfrontGender Fit = Profile.AvatarGender==ERiverfrontGender::Female ? ERiverfrontGender::Male : ERiverfrontGender::Female;
+        if (!Item->Fits(Fit)) return LOCTEXT("PartnerFit", "Sutra does not have this item in your partner’s fit.");
+        if (!Profile.PartnerOwnedItems.Contains(Id))
+        {
+            int64& Account = bPayFromBank ? Profile.BankRupees : Profile.CashRupees;
+            if (Account < Item->PriceRupees) return LOCTEXT("PartnerFunds", "Insufficient funds in the selected account.");
+            Account -= Item->PriceRupees;
+            Profile.PartnerOwnedItems.Add(Id);
+            Profile.LastReceipt = FText::Format(LOCTEXT("PartnerGiftReceipt", "{0} for your partner · ₹{1}"),
+                FText::FromString(Item->Label), Price(Item->PriceRupees)).ToString();
+        }
+        Profile.PartnerTop = Id;
+        Profile.bPartnerSleepwear = false;
+        return FText::GetEmpty();
+    });
+}
+
+FText RiverfrontLife::SetPartnerSleepwear(const FString& Slot, bool bSleepwear)
+{
+    return Update(Slot, [bSleepwear](URiverfrontLocalProfile& Profile)
+    {
+        Profile.bPartnerSleepwear = bSleepwear;
+        return FText::GetEmpty();
+    });
+}
+
+FText RiverfrontLife::SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds)
+{
+    return Update(Slot, [Film, Milliseconds](URiverfrontLocalProfile& Profile)
+    {
+        if (Milliseconds > 0) Profile.FilmBookmarks.Add(Film, Milliseconds);
+        else Profile.FilmBookmarks.Remove(Film);
         return FText::GetEmpty();
     });
 }

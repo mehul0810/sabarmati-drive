@@ -48,7 +48,7 @@ void ARiverfrontPlayerController::SetUpPartner(const URiverfrontLocalProfile& Pr
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
         Partner = GetWorld()->SpawnActor<ARiverfrontPartner>(Home, FRotator(0, Yaw, 0), Spawn);
     }
-    if (auto* Person=Partner.Get()) Person->MatchPlayer(Profile.AvatarGender);
+    if (auto* Person=Partner.Get()) Person->MatchPlayer(Profile.AvatarGender, Profile.PartnerTop, Profile.bPartnerSleepwear);
 }
 
 void ARiverfrontPlayerController::OpenPartnerMenu()
@@ -68,8 +68,10 @@ void ARiverfrontPlayerController::OpenPartnerMenu()
         }
     }
     const bool bHasChai = Sites.ContainsByPredicate([](const FRiverSite& Site) { return Site.Kind==ERiverSiteKind::Tea; });
+    const FString ReadyLabel = CanAssistPartner(false)
+        ? Profile->bPartnerSleepwear ? TEXT("Help get dressed") : TEXT("Help get ready for bed") : TEXT("");
     ShowLifeOverlay(MakeRiverfrontPartnerMenu(Person->PartnerName(), Profile->PartnerConnection,
-        Profile->SharedPartnerActivities, Person->IsFollowing(), bHasChai,
+        Profile->SharedPartnerActivities, Person->IsFollowing(), bHasChai, ReadyLabel,
         FRiverfrontPartnerChoice::CreateUObject(this, &ARiverfrontPlayerController::ChoosePartnerAction),
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::ClosePartnerMenu)));
 }
@@ -131,6 +133,9 @@ void ARiverfrontPlayerController::ChoosePartnerAction(ERiverfrontPartnerAction A
         Notice(Name + TEXT(" · Let’s get chai together. I’ll come with you."));
         break;
     }
+    case ERiverfrontPartnerAction::GetReady:
+        HelpPartnerGetReady();
+        break;
     }
 }
 

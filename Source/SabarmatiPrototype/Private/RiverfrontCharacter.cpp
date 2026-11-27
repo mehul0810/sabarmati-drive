@@ -1183,6 +1183,7 @@ void ARiverfrontCharacter::SetInCar(bool bInCar)
 
 void ARiverfrontCharacter::ResetWalk()
 {
+    if (IsMoveInputIgnored()) return;
     FinishTraversal(true);
     GetCharacterMovement()->StopMovementImmediately();
     const ARiverfrontGameMode* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();

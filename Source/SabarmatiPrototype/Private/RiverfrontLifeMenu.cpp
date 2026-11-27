@@ -64,6 +64,7 @@ class SRiverfrontLifeMenu final : public SCompoundWidget
 public:
     SLATE_BEGIN_ARGS(SRiverfrontLifeMenu) {}
         SLATE_ARGUMENT(UWorld*, AudioWorld)
+        SLATE_EVENT(FSimpleDelegate, OnPartnerCollection)
     SLATE_END_ARGS()
 
     void Construct(const FArguments& Args, ERiverfrontLifeMenu InPage, const FString& InSlot,
@@ -99,6 +100,20 @@ public:
 
         TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
         TSharedRef<SVerticalBox> Actions=SNew(SVerticalBox);
+        if (bShop && Args._OnPartnerCollection.IsBound())
+        {
+            Actions->AddSlot().AutoHeight().Padding(0,4,0,2)
+            [
+                SNew(SButton).Tag(TEXT("LifePartnerCollection")).ButtonStyle(&ButtonStyle)
+                .ButtonColorAndOpacity(Row).ContentPadding(FMargin(8,7))
+                .OnClicked_Lambda([Open = Args._OnPartnerCollection]
+                {
+                    Open.ExecuteIfBound();
+                    return FReply::Handled();
+                })
+                [ Label(Copy(TEXT("Partner collection")), 14, Paper, true) ]
+            ];
+        }
         TSharedRef<SHorizontalBox> Filters=SNew(SHorizontalBox);
         if (bAvailable && (bShop || bWardrobe))
         {
@@ -756,6 +771,7 @@ class SRiverfrontPartnerMenu final : public SCompoundWidget
 {
 public:
     SLATE_BEGIN_ARGS(SRiverfrontPartnerMenu) {}
+        SLATE_ARGUMENT(FString, ReadyLabel)
         SLATE_EVENT(FRiverfrontPartnerChoice, OnChoice)
         SLATE_EVENT(FSimpleDelegate, OnClose)
     SLATE_END_ARGS()
@@ -806,6 +822,9 @@ public:
         if (bCanInvite)
             Body->AddSlot().AutoHeight().Padding(0,0,0,5)
             [ Action(TEXT("Go for chai"), TEXT("PartnerChai"), ERiverfrontPartnerAction::Chai) ];
+        if (!Args._ReadyLabel.IsEmpty())
+            Body->AddSlot().AutoHeight().Padding(0,0,0,5)
+            [ Action(*Args._ReadyLabel, TEXT("PartnerGetReady"), ERiverfrontPartnerAction::GetReady) ];
         Body->AddSlot().AutoHeight().HAlign(HAlign_Right)
         [
             SNew(SButton).Tag(TEXT("PartnerBack")).ButtonStyle(&ButtonStyle).ContentPadding(FMargin(10, 6))
@@ -853,18 +872,86 @@ private:
     FRiverfrontPartnerChoice OnChoice;
     FSimpleDelegate OnClose;
 };
+
+class SRiverfrontChoiceMenu final : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SRiverfrontChoiceMenu) {}
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments&, const FString& Title, const FString& Detail,
+        const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate InClose)
+    {
+        OnClose = MoveTemp(InClose);
+        Style = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+        Style.SetNormal(FSlateRoundedBoxBrush(Row, 1.f))
+            .SetHovered(FSlateRoundedBoxBrush(Row, 1.f, Amber, 1.f))
+            .SetPressed(FSlateRoundedBoxBrush(Row, 1.f, Paper, 1.f));
+        auto List = SNew(SScrollBox).ScrollWhenFocusChanges(EScrollWhenFocusChanges::AnimatedScroll);
+        for (const auto& Choice : Choices)
+        {
+            List->AddSlot().Padding(0,0,0,5)
+            [
+                SNew(SButton).Tag(Choice.Tag).ButtonStyle(&Style).ContentPadding(FMargin(10,8))
+                .OnClicked_Lambda([Choose = Choice.OnChoose] { Choose.ExecuteIfBound(); return FReply::Handled(); })
+                [ Label(Copy(Choice.Label), 14, Paper) ]
+            ];
+        }
+        ChildSlot
+        [
+            SNew(SOverlay)
+            + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(18)
+            [
+                SNew(SBox).WidthOverride(315.f).MaxDesiredHeight(475.f)
+                [
+                    SNew(SBorder).BorderImage(&PanelBrush).BorderBackgroundColor(Panel).Padding(14)
+                    [
+                        SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)[ Label(Copy(Title), 24, Paper, true) ]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,9)[ Label(Copy(Detail), 13, Muted) ]
+                        + SVerticalBox::Slot().FillHeight(1.f)[ List ]
+                        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+                        [
+                            SNew(SButton).Tag(TEXT("RoutineBack")).ButtonStyle(&Style).ContentPadding(FMargin(7,5))
+                            .OnClicked(this,&SRiverfrontChoiceMenu::Close)
+                            [ Label(Copy(TEXT("Esc   Back")), 11, Muted) ]
+                        ]
+                    ]
+                ]
+            ]
+        ];
+    }
+
+    bool SupportsKeyboardFocus() const override { return true; }
+    FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override
+    {
+        if (Key.GetKey() == EKeys::Escape || Key.GetKey() == EKeys::Gamepad_FaceButton_Right) return Close();
+        return SCompoundWidget::OnPreviewKeyDown(Geometry, Key);
+    }
+
+private:
+    FReply Close() { OnClose.ExecuteIfBound(); return FReply::Handled(); }
+    FButtonStyle Style;
+    FSimpleDelegate OnClose;
+};
 }
 
 TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Page, const FString& ProfileSlot,
-    FSimpleDelegate OnChanged, FSimpleDelegate OnClose)
+    FSimpleDelegate OnChanged, FSimpleDelegate OnClose, FSimpleDelegate OnPartnerCollection)
 {
     return SNew(RiverfrontFittingUI::SRiverfrontLifeMenu,Page,ProfileSlot,MoveTemp(OnChanged),MoveTemp(OnClose))
-        .AudioWorld(&World);
+        .AudioWorld(&World).OnPartnerCollection(MoveTemp(OnPartnerCollection));
 }
 
 TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connection, int32 SharedActivities,
-    bool bFollowing, bool bCanInvite, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
+    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
 {
     return SNew(RiverfrontFittingUI::SRiverfrontPartnerMenu, Name, Connection, SharedActivities, bFollowing, bCanInvite)
-        .OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
+        .ReadyLabel(ReadyLabel).OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
+}
+
+TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,
+    const TArray<FRiverfrontLifeChoice>& Choices, FSimpleDelegate OnClose)
+{
+    return SNew(RiverfrontFittingUI::SRiverfrontChoiceMenu, Title, Detail, Choices, MoveTemp(OnClose));
 }

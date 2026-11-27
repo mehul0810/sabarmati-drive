@@ -41,6 +41,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
 #include "UnrealClient.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -259,6 +261,11 @@ void ARiverfrontPlayerController::RunMorningReview()
     if (FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPartnerReview")))
     {
         RunPartnerReview(bContinue, Folder);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("SabarmatiHomeReview")))
+    {
+        RunHomeRoutineReview(bContinue, Folder);
         return;
     }
 
@@ -2121,5 +2128,238 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
             }
             return false;
         }));
+}
+
+// Home routines share the same isolated profile and real Slate controls as the morning review.
+void ARiverfrontPlayerController::RunHomeRoutineReview(bool bContinue, const FString& Folder)
+{
+    enum class EStep { Start, Wake, Bath, Shower, Meal, FinishMeal, Couch, Film, Dress, Sleep, Shop, TryOn, Buy, Saved };
+    struct FReview
+    {
+        EStep Step = EStep::Start;
+        double Ready = FPlatformTime::Seconds() + .7;
+        double Deadline = FPlatformTime::Seconds() + 115.;
+        TArray<FVector> Route;
+        int32 Leg = 0;
+        bool bCaughtSleeper = false;
+        bool bFilmCaptured = false;
+        bool bGiftCaptured = false;
+    };
+    const auto Review = MakeShared<FReview>();
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Review, Folder, bContinue](float)
+    {
+        const double Now = FPlatformTime::Seconds();
+        const auto Fail = [&](const TCHAR* Reason)
+        {
+            const FString Position = GetPawn() ? GetPawn()->GetActorLocation().ToCompactString() : TEXT("none");
+            UE_LOG(LogTemp, Error, TEXT("Grand City home review failed: %s stage=%d leg=%d at %s prompt=%s"),
+                Reason, int32(Review->Step), Review->Leg, *Position, *PlacePrompt());
+            FPlatformMisc::RequestExitWithStatus(false,1);
+            return false;
+        };
+        if (Now > Review->Deadline) return Fail(TEXT("timed out"));
+        if (Now < Review->Ready) return true;
+        const auto Next = [&](EStep Step) { Review->Step=Step; Review->Ready=Now+.22; };
+        const auto Button = [&](FName Tag) { return PressMorningButton(Overlay,Tag); };
+        const auto Shot = [&](const TCHAR* Name)
+        {
+            FScreenshotRequest::RequestScreenshot(Folder / Name, true, false, false, FIntRect(), true);
+        };
+        auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
+        auto* Person = Partner.Get();
+        auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+        auto* World = Mode ? Mode->GetDistrict() : nullptr;
+        if (!Walker || !World) return Fail(TEXT("missing player or district"));
+        const auto Aim = [&](const FVector& Point) -> FRiverfrontInteractionPrompt
+        {
+            SetControlRotation(FRotator(-7., (Point-Walker->GetActorLocation()).Rotation().Yaw, 0.));
+            return UpdateInteractionPrompt();
+        };
+        const auto WalkRoute = [&]
+        {
+            if (!Review->Route.IsValidIndex(Review->Leg)) return true;
+            const FVector Delta = Review->Route[Review->Leg] - Walker->GetActorLocation();
+            if (Delta.Size2D() <= 23.)
+            {
+                ++Review->Leg;
+                Walker->GetCharacterMovement()->StopMovementImmediately();
+            }
+            else
+            {
+                SetControlRotation(FRotator(-8.,Delta.Rotation().Yaw,0.));
+                Walker->AddMovementInput(Delta.GetSafeNormal2D(),1.f);
+            }
+            return false;
+        };
+        const auto At = FRiverfrontFirstMorningWorld::HomePoint;
+        switch (Review->Step)
+        {
+        case EStep::Start:
+            if (!HasLocalProfile())
+            {
+                const auto Name = FindMorningControl(Overlay,TEXT("MorningName"));
+                if (!Name || bContinue) return Fail(TEXT("new isolated profile"));
+                StaticCastSharedPtr<SEditableTextBox>(Name)->SetText(FText::FromString(TEXT("Home Playtest")));
+                if (!Button(TEXT("MorningCreateProfile")) || !HasLocalProfile()) return Fail(TEXT("create profile button"));
+                Review->Ready=Now+.32;
+                return true;
+            }
+            if (!Button(TEXT("MorningStart"))) return Fail(TEXT("Start or Continue button"));
+            Next(EStep::Wake);
+            return true;
+        case EStep::Wake:
+            if (bWaking || !Walker->GetCharacterMovement()->IsMovingOnGround()) return true;
+            if (!Person) return Fail(TEXT("partner spawned at home"));
+            if (bContinue)
+            {
+                const auto* Saved = RiverfrontLife::Load(ProfileSlot);
+                if (!Saved || Saved->PartnerTop != TEXT("partner-jacket-ink") || Saved->BankRupees != 496650
+                    || Saved->FilmBookmarks.FindRef(TEXT("RiverLights")) < 4000 ||
+                    Person->GetWardrobeOutfit() != Saved->PartnerTop || Saved->LastBathMinute <= RiverfrontCalendar::Morning)
+                    return Fail(TEXT("cold resume of gift, film and shower"));
+                UE_LOG(LogTemp,Display,TEXT("Grand City home cold continue passed: gift worn, film saved and last shower restored."));
+                FPlatformMisc::RequestExitWithStatus(false,0);
+                return false;
+            }
+            TogglePauseMenu();
+            {
+                const int64 Before = World->GetClock().Minute;
+                if (!Button(TEXT("AdvanceTimeHour")) || World->GetClock().Minute != Before+60)
+                    return Fail(TEXT("manual pause-menu one-hour advance"));
+                for (int32 Hour=1; Hour<24; ++Hour)
+                    if (!Button(TEXT("AdvanceTimeHour"))) return Fail(TEXT("advance through midnight"));
+                if (World->GetClock().Minute != Before+1440 || HygienePercent(World->GetClock().Minute) != 0 ||
+                    !Button(TEXT("MorningStart"))) return Fail(TEXT("date, hygiene and resume"));
+            }
+            Review->Route = {At(248,546,95), At(250,303,95), FRiverfrontFirstMorningWorld::ShowerPoint()};
+            Next(EStep::Bath);
+            return true;
+        case EStep::Bath:
+            if (!WalkRoute()) return true;
+            if (Aim(At(250,80,95)).Action != TEXT("Take a shower")) return Fail(TEXT("walk-up shower prompt"));
+            Interact();
+            if (!bShowering) return Fail(TEXT("shower starts"));
+            Shot(TEXT("home-shower.png"));
+            Next(EStep::Shower);
+            return true;
+        case EStep::Shower:
+            if (bShowering) return true;
+            if (HygienePercent(World->GetClock().Minute) < 99 || IsMoveInputIgnored())
+                return Fail(TEXT("shower restores hygiene and control"));
+            Review->Route = {At(250,302,95), At(247,515,95), At(-86,515,95), FRiverfrontFirstMorningWorld::DinnerPoint()};
+            Review->Leg = 0;
+            Next(EStep::Meal);
+            return true;
+        case EStep::Meal:
+            if (!WalkRoute()) return true;
+            if (!Person || !Aim(At(73,191,95)).Action.Contains(TEXT("meal together"))) return Fail(TEXT("dining table prompt"));
+            Interact();
+            if (HomeScene != EHomeScene::Meal || !Walker->IsSeatedInPlace() || !Person->IsSeatedInPlace())
+                return Fail(TEXT("shared seated meal"));
+            Next(EStep::FinishMeal);
+            return true;
+        case EStep::FinishMeal:
+            if (HomeScene != EHomeScene::None) return true;
+            if (!ActivityText().Contains(TEXT("Shared a meal")) || IsMoveInputIgnored()) return Fail(TEXT("meal completed"));
+            Review->Route = {At(-86,507,95), At(196,507,95), FRiverfrontFirstMorningWorld::TelevisionPoint()};
+            Review->Leg = 0;
+            Next(EStep::Couch);
+            return true;
+        case EStep::Couch:
+            if (!WalkRoute()) return true;
+            if (Aim(At(322,359,96)).Action != TEXT("Choose a film")) return Fail(TEXT("television interaction"));
+            Interact();
+            if (!Button(TEXT("RiverLights")) || HomeScene != EHomeScene::Film)
+                return Fail(TEXT("start the documentary"));
+            Next(EStep::Film);
+            return true;
+        case EStep::Film:
+            if (HomeScene!=EHomeScene::Film || !Walker->IsSeatedInPlace() || !Person || !Person->IsSeatedInPlace())
+                return Fail(TEXT("two seated actors and a playing television"));
+            if (!Review->bFilmCaptured && HomeFilmPlayer && HomeFilmPlayer->GetTime().GetTotalSeconds() >= 2.2)
+            {
+                Shot(TEXT("home-film.png"));
+                Review->bFilmCaptured=true;
+                return true;
+            }
+            if (!bPartnerAskedToSwitch) return true;
+            if (!HomeFilmPlayer || HomeFilmPlayer->GetTime().GetTotalSeconds() < 5.
+                || !HomeFilmTexture || HomeFilmTexture->GetWidth() < 320)
+                return Fail(TEXT("Mac film decoding did not advance"));
+            if (FScreenshotRequest::IsScreenshotRequested()) return true;
+            Interact();
+            if (!Button(TEXT("FilmBedtime")) || HomeScene!=EHomeScene::None)
+                return Fail(TEXT("save film and get ready for bed"));
+            Next(EStep::Dress);
+            return true;
+        case EStep::Dress:
+            if (bPartnerChanging) return true;
+            if (!Person) return Fail(TEXT("partner missing for bedtime"));
+            if (const auto* Saved=RiverfrontLife::Load(ProfileSlot); Saved && Saved->bPartnerSleepwear)
+            {
+                if (Saved->FilmBookmarks.FindRef(TEXT("RiverLights")) < 4000 || Person->GetWardrobeOutfit()!=TEXT("tee-ecru"))
+                    return Fail(TEXT("saved movie position or applied sleepwear"));
+                if (!Walker->TeleportTo(FRiverfrontFirstMorningWorld::Bedside(), FRotator::ZeroRotator)) return Fail(TEXT("bedside"));
+                Person->StopWalk();
+                PlayWakeup();
+                Review->bCaughtSleeper = Person->IsLyingOnBed();
+                Next(EStep::Sleep);
+                return true;
+            }
+            if (!Walker->TeleportTo(At(83,498,95),FRotator::ZeroRotator)) return Fail(TEXT("approach wardrobe"));
+            Person->StopWalk();
+            if (!Person->TeleportTo(At(110,576,95),FRotator::ZeroRotator)) return Fail(TEXT("partner wardrobe mark"));
+            if (Aim(Person->GetActorLocation()).Subject!=Person->PartnerName()) return Fail(TEXT("partner wardrobe prompt"));
+            Interact();
+            if (!Button(TEXT("PartnerGetReady")) || !bPartnerChanging) return Fail(TEXT("assisted bedtime action"));
+            return true;
+        case EStep::Sleep:
+            if (bWaking) return true;
+            if (!Review->bCaughtSleeper || IsMoveInputIgnored() || !Person || Person->IsLyingOnBed())
+                return Fail(TEXT("paired wakeup and control"));
+            {
+                const FVector Fitting = FRiverfrontFirstMorningWorld::FittingRoomPoint();
+                if (!Walker->TeleportTo(Fitting,FRotator(0,90,0)) ||
+                    !Person->TeleportTo(Fitting+FVector(105,18,0),FRotator(0,-90,0)))
+                    return Fail(TEXT("shop fitting room marks"));
+                Aim(FRiverfrontFirstMorningWorld::ShopMirrorCentre());
+                Interact();
+            }
+            Next(EStep::Shop);
+            return true;
+        case EStep::Shop:
+            if (!Button(TEXT("LifePartnerCollection")) || !Button(TEXT("partner-jacket-ink")))
+                return Fail(TEXT("Sutra partner collection and jacket selection"));
+            Next(EStep::TryOn);
+            return true;
+        case EStep::TryOn:
+            if (!Button(TEXT("TryPartnerGarment")) || !bPartnerChanging) return Fail(TEXT("assisted shop fitting"));
+            Next(EStep::Buy);
+            return true;
+        case EStep::Buy:
+            if (bPartnerChanging) return true;
+            if (!bPartnerPreview || !Person || Person->GetWardrobeOutfit()!=TEXT("partner-jacket-ink"))
+                return Fail(TEXT("preview jacket"));
+            if (!Review->bGiftCaptured)
+            {
+                Shot(TEXT("home-gift.png"));
+                Review->bGiftCaptured=true;
+                return true;
+            }
+            if (FScreenshotRequest::IsScreenshotRequested()) return true;
+            if (!Button(TEXT("BuyPartnerBank"))) return Fail(TEXT("buy jacket from bank"));
+            Next(EStep::Saved);
+            return true;
+        case EStep::Saved:
+            if (const auto* Saved = RiverfrontLife::Load(ProfileSlot); !Saved || Saved->BankRupees!=496650 ||
+                !Saved->PartnerOwnedItems.Contains(TEXT("partner-jacket-ink")) || Saved->OwnedItems.Contains(TEXT("partner-jacket-ink")))
+                return Fail(TEXT("paid partner wardrobe isolation"));
+            SaveLifeCheckpoint();
+            UE_LOG(LogTemp,Display,TEXT("Grand City home review passed: manual hour, shower, film boredom and bookmark, bedtime and Sutra partner purchase."));
+            FPlatformMisc::RequestExitWithStatus(false,0);
+            return false;
+        }
+        return false;
+    }));
 }
 #endif

@@ -88,7 +88,7 @@ bool ARiverfrontPlayerController::CanRestAtBed() const
 ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::FindInteraction() const
 {
     const APawn* Pawn=GetPawn();
-    if (!Pawn || IsShowingMenu() || bWaking || bShowering) return {};
+    if (!Pawn || IsShowingMenu() || bWaking || bShowering || bPartnerChanging || HomeScene!=EHomeScene::None) return {};
     const auto* Walker=Cast<ARiverfrontCharacter>(Pawn);
     const bool bDriving=Pawn->IsA<ARiverfrontCar>();
     if (!bDriving && (!Walker || !Walker->CanUseWorldInteraction())) return {};
@@ -125,9 +125,15 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
     if (CanRestAtBed()) Consider({EInteraction::Bed,nullptr,INDEX_NONE,FRiverfrontFirstMorningWorld::Bedside()+FVector(0,0,36)},105.,true);
     if (Walker && bLifeActive && !bCitySites && Walker->GetCharacterMovement()->IsMovingOnGround())
     {
-        const FVector Shower = FRiverfrontFirstMorningWorld::ShowerPoint();
-        if (FVector::DistSquared(Origin, Shower) <= FMath::Square(90.))
-            Consider({EInteraction::Shower,nullptr,INDEX_NONE,Shower+FVector(0,0,27)},90.,true);
+        const auto Home = [&](EInteraction Kind, const FVector& Point, double Reach)
+        {
+            if (FVector::DistSquared(Origin, Point) <= FMath::Square(Reach))
+                Consider({Kind,nullptr,INDEX_NONE,Point+FVector(0,0,26)},Reach,true);
+        };
+        Home(EInteraction::Shower, FRiverfrontFirstMorningWorld::ShowerPoint(), 90.);
+        Home(EInteraction::Dinner, FRiverfrontFirstMorningWorld::DinnerPoint(), 94.);
+        Home(EInteraction::Television, FRiverfrontFirstMorningWorld::TelevisionPoint(), 86.);
+        Home(EInteraction::Balcony, FRiverfrontFirstMorningWorld::BalconyPoint(), 64.);
     }
     for (int32 Index=0;Index<Sites.Num();++Index)
     {
@@ -188,6 +194,18 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
         Prompt.Action = TEXT("Take a shower");
         Prompt.Subject = TEXT("Flat 2B");
         break;
+    case EInteraction::Dinner:
+        Prompt.Action = TEXT("Sit down for a meal together");
+        Prompt.Subject = TEXT("Dining table");
+        break;
+    case EInteraction::Television:
+        Prompt.Action = TEXT("Choose a film");
+        Prompt.Subject = TEXT("Television");
+        break;
+    case EInteraction::Balcony:
+        Prompt.Action = TEXT("Spend time on the balcony");
+        Prompt.Subject = TEXT("Flat 2B");
+        break;
     case EInteraction::Place:
         if (const auto* Site=Sites.IsValidIndex(Target.Site) ? &Sites[Target.Site] : nullptr)
         {
@@ -241,6 +259,8 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
 
 FRiverfrontInteractionPrompt ARiverfrontPlayerController::UpdateInteractionPrompt()
 {
+    if (!IsShowingMenu() && HomeScene != EHomeScene::None)
+        return {HomeScene==EHomeScene::Film ? TEXT("Movie controls") : TEXT("End activity"),{},TEXT("Interact"),{}};
     ShownInteraction=FindInteraction();
     ShownInteractionPawn=GetPawn();
     if (const APawn* Pawn=GetPawn()) ShownInteractionLocation=Pawn->GetActorLocation();
@@ -259,6 +279,8 @@ FString ARiverfrontPlayerController::PlacePrompt() const
 
 void ARiverfrontPlayerController::Interact()
 {
+    if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
+    if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
     UseInteraction(ConfirmInteraction(),false);
 }
 
@@ -296,6 +318,9 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
     }
     if (Target.Kind==EInteraction::Bed) { PlayWakeup(); return; }
     if (Target.Kind==EInteraction::Shower) { StartShower(); return; }
+    if (Target.Kind==EInteraction::Dinner) { StartHomeScene(EHomeScene::Meal); return; }
+    if (Target.Kind==EInteraction::Television) { OpenFilmMenu(); return; }
+    if (Target.Kind==EInteraction::Balcony) { StartHomeScene(EHomeScene::Balcony); return; }
     if (Target.Kind==EInteraction::Partner) { OpenPartnerMenu(); return; }
     if (Target.Kind==EInteraction::Pedestrian)
     {

@@ -17,9 +17,9 @@ constexpr double Upper = 330.;
 constexpr double ApartmentGroundZ = 4.;
 constexpr double FirstRiser = -42.;
 constexpr double Tread = 30.;
-constexpr int32 Steps = 20;
-constexpr double Rise = (Upper-ApartmentGroundZ)/Steps;
-constexpr double Landing = FirstRiser + Tread*Steps;
+constexpr int32 ApartmentStairTreads = 20;
+constexpr double Rise = (Upper-ApartmentGroundZ)/ApartmentStairTreads;
+constexpr double Landing = FirstRiser + Tread*ApartmentStairTreads;
 constexpr double FenceX = 782., FenceY = -111.;
 constexpr double FenceWidth = 318., FenceDepth = 9., FenceRailZ = 90., FenceRailHeight = 12.;
 constexpr double WallX = 1234., WallY = -32.;
@@ -506,7 +506,7 @@ void FRiverfrontFirstMorningWorld::Build(ARiverfrontWorld& World)
 
     // A 1.7 m clear common stair. Individual <17 cm treads are traversable by UE CharacterMovement.
     Part(ETint::PaleStone,455,(Landing+741.)*.5,Upper-8,176,741.-Landing,16,true);
-    for (int32 I=0; I<Steps; ++I)
+    for (int32 I=0; I<ApartmentStairTreads; ++I)
     {
         const double Y=FirstRiser+(I+.5)*Tread, Top=ApartmentGroundZ+(I+1)*Rise;
         Part(ETint::Retaining,455,Y,(ApartmentGroundZ+Top)*.5,176,Tread,Top-ApartmentGroundZ,true);
@@ -560,7 +560,7 @@ void FRiverfrontFirstMorningWorld::Build(ARiverfrontWorld& World)
             Part(ETint::Rail,X,-13,Z,14,11,4);
     }
     // A separate stair nosing and anti-slip strip catch light at every tread.
-    for (int32 I=0; I<Steps; ++I)
+    for (int32 I=0; I<ApartmentStairTreads; ++I)
     {
         const double Y=FirstRiser+I*Tread;
         const double Top=ApartmentGroundZ+(I+1)*Rise;

@@ -282,7 +282,8 @@ void ARiverfrontPlayerController::OpenWallet()
 
 void ARiverfrontPlayerController::OpenLifeMenu(ERiverfrontLifeMenu Page)
 {
-    if (Screen != EScreen::Playing || bShowering || !HasLocalProfile() || !GetWorld()->GetGameViewport()) return;
+    if (Screen != EScreen::Playing || bShowering || bPartnerChanging || HomeScene != EHomeScene::None
+        || !HasLocalProfile() || !GetWorld()->GetGameViewport()) return;
     if (bWaking) FinishWakeup();
     SaveLifeCheckpoint();
     const bool bShopRoom=Page==ERiverfrontLifeMenu::FittingRoom;
@@ -290,9 +291,12 @@ void ARiverfrontPlayerController::OpenLifeMenu(ERiverfrontLifeMenu Page)
         PrepareFittingCamera();
     if (LifeCamera.IsValid())
         if (auto* Walker=Cast<ARiverfrontCharacter>(GetPawn())) Walker->PoseHeldWardrobeItem();
+    FSimpleDelegate OpenPartnerShop;
+    if (Page == ERiverfrontLifeMenu::Shop || bShopRoom)
+        OpenPartnerShop = FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::OpenPartnerCollection, bShopRoom);
     ShowLifeOverlay(MakeRiverfrontLifeMenu(*GetWorld(), Page, ProfileSlot,
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::RefreshLifeAppearance),
-        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::CloseLifeMenu)));
+        FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::CloseLifeMenu), MoveTemp(OpenPartnerShop)));
 }
 
 void ARiverfrontPlayerController::ShowLifeOverlay(TSharedRef<SWidget> Menu)

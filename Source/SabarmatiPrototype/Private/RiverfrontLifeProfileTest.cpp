@@ -168,6 +168,21 @@ bool FSabarmatiOfflineLife::RunTest(const FString& Parameters)
     TestEqual(TEXT("completed bath survives reload"), Profile->LastBathMinute, Midnight + 30);
     TestEqual(TEXT("new player cash"), Profile->CashRupees, int64(100000));
     TestEqual(TEXT("new player bank"), Profile->BankRupees, int64(500000));
+    const auto& PartnerStock = RiverfrontLife::PartnerCatalog();
+    TestTrue(TEXT("Sutra has a full partner collection"), PartnerStock.Num() >= 8);
+    for (const auto& Item : PartnerStock)
+        TestTrue(*Item.Label, Item.Fits(ERiverfrontGender::Male) && Item.Fits(ERiverfrontGender::Female));
+    const FName Gift(TEXT("partner-jacket-ink"));
+    TestTrue(TEXT("buy a jacket for the partner from bank"), RiverfrontLife::BuyForPartner(Fresh, Gift, true).IsEmpty());
+    TestTrue(TEXT("repeat gifting an owned jacket"), RiverfrontLife::BuyForPartner(Fresh, Gift, true).IsEmpty());
+    TestTrue(TEXT("save partner sleepwear"), RiverfrontLife::SetPartnerSleepwear(Fresh, true).IsEmpty());
+    TestTrue(TEXT("save a film on the apartment TV"), RiverfrontLife::SaveFilmBookmark(Fresh, TEXT("RiverLights"), 8400).IsEmpty());
+    Profile = RiverfrontLife::Load(Fresh);
+    TestEqual(TEXT("gift charged once"), Profile->BankRupees, int64(496650));
+    TestEqual(TEXT("gift still in partner wardrobe"), Profile->PartnerTop, Gift);
+    TestTrue(TEXT("gift owned only by partner"), Profile->PartnerOwnedItems.Contains(Gift) && !Profile->OwnedItems.Contains(Gift));
+    TestTrue(TEXT("partner prepared for bed after reload"), Profile->bPartnerSleepwear);
+    TestEqual(TEXT("saved film position"), Profile->FilmBookmarks.FindRef(TEXT("RiverLights")), 8400);
     Profile->CashRupees = 30;
     TestTrue(TEXT("low funds fixture"), UGameplayStatics::SaveGameToSlot(Profile, Fresh, 0));
     TestTrue(TEXT("insufficient balance fails purchase"), !RiverfrontLife::Buy(Fresh, TEXT("shirt-indigo"), false).IsEmpty());

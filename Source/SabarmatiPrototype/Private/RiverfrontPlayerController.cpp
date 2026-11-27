@@ -645,9 +645,12 @@ void ARiverfrontPlayerController::BeginPlay()
 
 void ARiverfrontPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (HomeScene == EHomeScene::Film) StopHomeFilm(true);
+    else if (HomeScene != EHomeScene::None) EndHomeScene();
     if (bLifeActive && !bTravelling) SaveLifeCheckpoint();
     GetWorldTimerManager().ClearTimer(WakeupTimer);
     GetWorldTimerManager().ClearTimer(ShowerTimer);
+    GetWorldTimerManager().ClearTimer(PartnerChangeTimer);
     GetWorldTimerManager().ClearTimer(LifeSaveTimer);
     GetWorldTimerManager().ClearTimer(OpeningMenuTimer);
     RemoveOverlay();
@@ -1302,13 +1305,15 @@ FText ARiverfrontPlayerController::AdvanceLifeHourLabel() const
     const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     if (const auto* World = Mode ? Mode->GetDistrict() : nullptr; World && bLifeActive)
         return FText::Format(LOCTEXT("AdvanceHourAt", "Advance 1 hour   ·   {0}"),
-            FText::FromString(RiverfrontCalendar::DateTime(World->GetClock().Minute).ToString(TEXT("%H:%M"))));
+            FText::FromString(RiverfrontCalendar::DateTime(World->GetClock().Minute + 60).ToString(TEXT("%H:%M"))));
     return LOCTEXT("AdvanceHour", "Advance 1 hour");
 }
 
 void ARiverfrontPlayerController::TogglePauseMenu()
 {
-    if (Screen == EScreen::Playing && !bShowering)
+    if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
+    if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
+    if (Screen == EScreen::Playing && !bShowering && !bPartnerChanging)
     {
         if (bWaking) FinishWakeup();
         SaveLifeCheckpoint();

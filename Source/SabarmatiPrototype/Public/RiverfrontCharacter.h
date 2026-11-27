@@ -50,6 +50,10 @@ public:
     void SetInCar(bool bInCar);
     void AdvanceFittingIdle(float DeltaSeconds);
     void SetFittingPose(bool bFitting);
+    bool SitInPlace(const FVector& Seat, double Yaw);
+    void LeaveSeatedPose();
+    bool IsSeatedInPlace() const { return bSharedSeated; }
+    void LookAsideWhileSeated(float Yaw);
     bool LieOnBed(const FVector& Pillow);
     void LeaveBed();
     float GetBedTime() const { return BedTime; }
@@ -106,6 +110,10 @@ protected:
     bool TryAvatarTraversal();
 
 private:
+    bool bSharedSeated = false;
+    FTransform BeforeSharedSeat;
+    FTransform SeatedHead;
+    void ReachSeated(FName Upper, FName Middle, FName End, const FVector& Point, const FVector& Pole);
     void UpdateSwimPose(float DeltaSeconds,bool InWater);
     FTransform DryMeshTransform=FTransform::Identity;
     float SwimPitch=0.f;

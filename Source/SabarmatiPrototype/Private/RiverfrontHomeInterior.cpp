@@ -6,6 +6,7 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "TimerManager.h"
@@ -16,7 +17,7 @@ constexpr int32 SprayCount = 36;
 }
 
 FVector FRiverfrontFirstMorningWorld::ShowerPoint() { return HomePoint(250., 140., 95.); }
-FVector FRiverfrontFirstMorningWorld::DinnerPoint() { return HomePoint(72., 272., 95.); }
+FVector FRiverfrontFirstMorningWorld::DinnerPoint() { return HomePoint(-86., 222., 95.); }
 FVector FRiverfrontFirstMorningWorld::TelevisionPoint() { return HomePoint(192., 367., 95.); }
 FVector FRiverfrontFirstMorningWorld::BalconyPoint() { return HomePoint(0., -66., 95.); }
 
@@ -137,13 +138,22 @@ void FRiverfrontFirstMorningWorld::BuildHomeInterior(ARiverfrontWorld& World)
     World.AddInstanceComponent(Television);
     Television->SetupAttachment(World.GetRootComponent());
     Television->SetStaticMesh(World.BoxMesh);
-    Television->SetMaterial(0, World.SurfaceMaterials.FindRef(int32(ETint::Shadow)));
+    Television->SetMaterial(0, World.SurfaceMaterials.FindRef(int32(ETint::Rail)));
+    if (auto* Base = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque.Widget3DPassThrough_Opaque")))
+    {
+        auto* OffMaterial = UMaterialInstanceDynamic::Create(Base, Television);
+        OffMaterial->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(.012f,.014f,.017f,1.f));
+        Television->SetMaterial(0,OffMaterial);
+    }
     Television->SetRelativeLocation(HomePoint(322., 359., 96.));
     Television->SetRelativeScale3D(FVector(.012, 1.22, .69));
     Television->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Television->SetCanEverAffectNavigation(false);
     Television->SetCastShadow(false);
     Television->RegisterComponent();
+    Part(ETint::Timber, -205, -52, 43, {156, 40, 8}, true);
+    for (double X : {-266., -146.}) Part(ETint::Rail, X, -52, 20, {5, 31, 40});
 }
 
 bool ARiverfrontWorld::SetShowerRunning(bool bRunning)

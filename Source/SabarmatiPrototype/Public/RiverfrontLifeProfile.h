@@ -39,11 +39,14 @@ class SABARMATIPROTOTYPE_API URiverfrontWardrobeCatalog : public UDataAsset
 public:
     UPROPERTY(EditDefaultsOnly, Config, Category="Merchandise")
     TArray<FRiverfrontWearable> Items;
+    UPROPERTY(EditDefaultsOnly, Config, Category="Merchandise")
+    TArray<FRiverfrontWearable> PartnerItems;
 };
 
 namespace RiverfrontLife
 {
     const TArray<FRiverfrontWearable>& Catalog();
+    const TArray<FRiverfrontWearable>& PartnerCatalog();
     const FRiverfrontWearable* FindItem(FName Id);
     FName FittedItem(FName Id, ERiverfrontGender Gender);
     bool IsPullover(FName Id);
@@ -61,6 +64,9 @@ namespace RiverfrontLife
     inline const FName BaseLayer(TEXT("fitting-base"));
     enum class EDressingAction : uint8 { TakeOff, Take, PutOn, PutBack };
     FText Buy(const FString& Slot, FName Item, bool bPayFromBank);
+    FText BuyForPartner(const FString& Slot, FName Item, bool bPayFromBank);
+    FText SetPartnerSleepwear(const FString& Slot, bool bSleepwear);
+    FText SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds);
     FText TryOn(URiverfrontLocalProfile& FittingCopy, EDressingAction Action, FName Item);
     FText KeepFittingOutfit(const FString& Slot, const URiverfrontLocalProfile& Entered, const URiverfrontLocalProfile& Tried);
     FText Dress(const FString& Slot, EDressingAction Action, FName Item);

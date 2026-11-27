@@ -25,25 +25,34 @@ ARiverfrontPartner::ARiverfrontPartner()
         Camera->SetAutoActivate(false);
 }
 
-void ARiverfrontPartner::MatchPlayer(ERiverfrontGender PlayerGender)
+void ARiverfrontPartner::MatchPlayer(ERiverfrontGender PlayerGender, FName PurchasedTop, bool bSleepwear)
 {
     const ERiverfrontGender Gender = PlayerGender == ERiverfrontGender::Female
         ? ERiverfrontGender::Male : ERiverfrontGender::Female;
-    if (bDressed && GetAvatarGender() == Gender) return;
+    const bool bMale = Gender == ERiverfrontGender::Male;
+    FName Top = RiverfrontLife::FittedItem(PurchasedTop, Gender);
+    if (bSleepwear) Top = TEXT("tee-ecru");
+    else if (Top.IsNone()) Top = bMale ? TEXT("shirt-indigo") : TEXT("tee-jade");
+    const FName Bottom = bSleepwear ? TEXT("shorts-chalk") : TEXT("chino-stone");
+    if (bDressed && GetAvatarGender() == Gender && GetWardrobeOutfit() == Top && GetWardrobeBottom() == Bottom) return;
 
     auto* Appearance = NewObject<URiverfrontLocalProfile>(this);
-    const bool bMale = Gender == ERiverfrontGender::Male;
     Appearance->AvatarGender = Gender;
-    Appearance->EquippedOutfit = bMale ? TEXT("shirt-indigo") : TEXT("tee-jade");
-    Appearance->EquippedBottom = TEXT("chino-stone");
+    Appearance->EquippedOutfit = Top;
+    Appearance->EquippedBottom = Bottom;
     Appearance->EquippedInnerTop = bMale ? NAME_None : RiverfrontLife::SportsBra;
     Appearance->EquippedInnerBottom = RiverfrontLife::Briefs;
-    Appearance->EquippedShoes = RiverfrontLife::StreetShoes;
-    Appearance->EquippedSocks = RiverfrontLife::CottonSocks;
+    Appearance->EquippedShoes = bSleepwear ? NAME_None : RiverfrontLife::StreetShoes;
+    Appearance->EquippedSocks = bSleepwear ? NAME_None : RiverfrontLife::CottonSocks;
     Appearance->AppearanceTone = bMale ? TEXT("umber") : TEXT("warm");
     Appearance->bCroppedHair = bMale;
     ApplyProfileAppearance(*Appearance);
     bDressed = true;
+}
+
+void ARiverfrontPartner::PreviewTop(FName Top)
+{
+    ApplyWardrobeLook(Top, NAME_None, GetAvatarGender()==ERiverfrontGender::Male ? TEXT("umber") : TEXT("warm"));
 }
 
 const TCHAR* ARiverfrontPartner::PartnerName() const
@@ -87,6 +96,7 @@ bool ARiverfrontPartner::TakeCompletedWalk()
 void ARiverfrontPartner::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (IsSeatedInPlace() || IsLyingOnBed()) return;
     if (IsFollowing()) FollowWalk(DeltaSeconds);
     LookTime = FMath::Max(0.f, LookTime - DeltaSeconds);
     const auto* Player = LookTarget.Get();

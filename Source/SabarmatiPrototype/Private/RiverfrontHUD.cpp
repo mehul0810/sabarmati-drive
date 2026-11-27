@@ -402,7 +402,7 @@ FString ActionKey(const ARiverfrontPlayerController& Player,FName Action,const F
 }
 
 void Message(FInstruments& Draw,const FString& Body,const FString& Subject,const FString& Key,
-    const TOptional<FVector2D>& Anchor,bool bNotice)
+    const TOptional<FVector2D>& Anchor,bool bNotice,double NoticeTop=72.)
 {
     if (Body.IsEmpty()) return;
     const float Points=bNotice ? 14.f : 17.f;
@@ -431,7 +431,7 @@ void Message(FInstruments& Draw,const FString& Body,const FString& Subject,const
     const double H=FMath::Max(41.,Header+Lines.Num()*22.+19.),
         W=Content+KeySpace+30.;
     double X=bNotice ? Draw.Width-W-27. : (Draw.Width-W)*.5;
-    double Y=bNotice ? 72. : Draw.Height-36.-H;
+    double Y=bNotice ? NoticeTop : Draw.Height-36.-H;
     if (Anchor.IsSet())
     {
         const FVector2D P=Anchor.GetValue();
@@ -475,7 +475,8 @@ void ARiverfrontHUD::DrawHUD()
     const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     const bool City = Mode && Mode->IsCityMode();
     const auto* Car = Cast<ARiverfrontCar>(Pawn);
-    if (Player->HasHomeCalendar() && Mode && Mode->GetDistrict())
+    const bool bShowCalendar = Player->HasHomeCalendar() && Mode && Mode->GetDistrict();
+    if (bShowCalendar)
     {
         const auto Clock = Mode->GetDistrict()->GetClock();
         const auto Date = RiverfrontCalendar::DateTime(Clock.Minute);
@@ -524,6 +525,6 @@ void ARiverfrontHUD::DrawHUD()
     Message(Draw,Prompt.Action,Prompt.Subject,Key,Marker,false);
     FString Notice=Player->ActivityText();
     if (Notice.IsEmpty() && Car) Notice=Car->GetHint();
-    Message(Draw,Notice,{},{},{},true);
+    Message(Draw,Notice,{},{},{},true,bShowCalendar ? 110. : 72.);
     Draw.Flush();
 }

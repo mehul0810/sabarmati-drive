@@ -1,6 +1,8 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontLifeProfile.h"
+#include "RiverfrontPartner.h"
 #include "RiverfrontWorld.h"
 #include "EngineUtils.h"
 #include "Camera/CameraActor.h"
@@ -76,6 +78,20 @@ void ARiverfrontPlayerController::PlayWakeup()
     WakeupSequence = Actor;
     bWaking = true;
     if (bShowSleeper)
+    {
+        const auto* Profile = RiverfrontLife::Load(ProfileSlot);
+        if (auto* Person = Partner.Get(); Profile && Profile->bPartnerSleepwear && Person
+            && FVector::DistSquared(Person->GetActorLocation(), FRiverfrontFirstMorningWorld::Bedside()) < FMath::Square(330.))
+        {
+            Person->StopWalk();
+            bPartnerFollowing = false;
+            bPartnerTeaPlanned = false;
+            const FVector FootOfBed = FRiverfrontFirstMorningWorld::HomePoint(-245., 431., 95.);
+            if (Person->TeleportTo(FootOfBed, FRotator::ZeroRotator))
+                Person->LieOnBed(FRiverfrontFirstMorningWorld::Pillow() - FVector(76.,0,0));
+        }
+    }
+    if (bShowSleeper)
         if (TActorIterator<ARiverfrontWorld> District(GetWorld()); District)
             FRiverfrontFirstMorningWorld::CoverSleeper(**District,true);
     SetIgnoreMoveInput(true);
@@ -100,6 +116,7 @@ void ARiverfrontPlayerController::FinishWakeup()
     GetWorldTimerManager().ClearTimer(QuiltTimer);
     bWaking=false;
     bHasExperiencedWake=true;
+    if (auto* Person = Partner.Get(); Person && Person->IsLyingOnBed()) Person->LeaveBed();
     SetIgnoreMoveInput(false);
     SetIgnoreLookInput(false);
     if (WakeupSequence.IsValid())
