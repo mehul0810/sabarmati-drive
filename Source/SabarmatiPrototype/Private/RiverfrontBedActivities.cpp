@@ -179,11 +179,22 @@ void ARiverfrontPlayerController::UpdateRomance(double Age)
             FRotator(-Closeness*3.+Breathing*EveningBlend,Toward*(Closeness*17.),Toward*(Closeness*(bSecond?36.:39.))),
             Toward*(EveningBlend*19.+Closeness*44.-Hold*34.), &Contact, bKiss ? Lean*EveningBlend : 0.);
     }
-    if (Hold > 0.f)
+    const float Answer=bHolding ? FMath::Min<double>(Hold,FMath::SmoothStep(.55,2.65,Age)) : Hold;
+    if (Hold>0.f)
     {
-        SceneWalker->RestArmOnShoulder(true,*ScenePartner.Get(),Hold*EveningBlend);
-        const float Answer = bHolding ? FMath::Min<double>(Hold,FMath::SmoothStep(.55,2.65,Age)) : Hold;
-        ScenePartner->RestArmOnShoulder(false,*SceneWalker.Get(),Answer*EveningBlend);
+        SceneWalker->ReachForEmbrace(true,*ScenePartner.Get(),Hold*EveningBlend);
+        ScenePartner->ReachForEmbrace(false,*SceneWalker.Get(),Answer*EveningBlend);
+    }
+    const FVector SleeveDirection=(SceneWalker->BedBone(TEXT("Elbowr"))-SceneWalker->BedBone(TEXT("Shoulderr"))).GetSafeNormal();
+    for (int32 I=0; I<2; ++I)
+    {
+        auto* Person=I ? static_cast<ARiverfrontCharacter*>(ScenePartner.Get()) : SceneWalker.Get();
+        const double Phase=FMath::Fmod(GetWorld()->GetTimeSeconds()+(I ? 1.13 : 0.),I ? 4.7 : 4.1);
+        const float Blink=FMath::SmoothStep(0.,.085,Phase)*(1.-FMath::SmoothStep(.11,.245,Phase));
+        const float Close=bKiss ? FMath::SmoothStep(I?1.18:.97,I?1.72:1.53,Age)
+            *(1.-FMath::SmoothStep(2.43,I?3.27:3.07,Age)) : 0.f;
+        const float Smile=bKiss ? .43f*(1.f-Close) : bHolding ? .44f+.18f*Hold : (I ? .60f : .48f);
+        Person->PoseEveningDetails(I==0,EveningBlend,I ? Answer : Hold,FMath::Max(Blink,Close),Smile,SleeveDirection);
     }
     if (bHolding && RestPhase==ERestPhase::Seated)
     {

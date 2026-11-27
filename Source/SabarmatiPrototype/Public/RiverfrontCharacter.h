@@ -59,10 +59,11 @@ public:
     void SampleBedRest(float Sit, float Recline);
     bool IsSeatedInPlace() const { return bSharedSeated; }
     void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw, const FVector* KissPoint=nullptr, float KissWeight=0.f);
+    void PoseEveningDetails(bool bRightTouch, float SceneWeight, float Touch, float Blink, float Smile, const FVector& SleeveDirection);
     FVector RestingHeadPoint() const;
     FVector LipPoint() const;
     FVector BedBone(FName Bone) const;
-    void RestArmOnShoulder(bool bRight, const ARiverfrontCharacter& Other, float Weight);
+    void ReachForEmbrace(bool bRight, const ARiverfrontCharacter& Other, float Weight);
     void LookAsideWhileSeated(float Yaw);
     bool LieOnBed(const FVector& Pillow);
     void LeaveBed();
@@ -128,6 +129,7 @@ private:
     bool bSharedSeated = false;
     FTransform BeforeSharedSeat;
     FTransform SeatedHead, SeatedSpine;
+    TMap<FName,float> EveningCurves;
     FVector RestFeet[2];
     FRotator SeatFacing;
     FVector SeatOrigin;

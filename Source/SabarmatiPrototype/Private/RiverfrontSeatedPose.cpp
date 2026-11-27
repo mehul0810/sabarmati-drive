@@ -3,6 +3,8 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "TwoBoneIK.h"
+#include "AnimationRuntime.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/SpringArmComponent.h"
 
 void ARiverfrontCharacter::ReachSeated(FName Upper, FName Middle, FName End, const FVector& Point, const FVector& Pole)
@@ -248,18 +250,64 @@ void ARiverfrontCharacter::PoseBedActivity(const FVector& Left, const FVector& R
     ChangingMesh->RefreshFollowerComponents();
 }
 
-void ARiverfrontCharacter::RestArmOnShoulder(bool bRight, const ARiverfrontCharacter& Other, float Weight)
+void ARiverfrontCharacter::ReachForEmbrace(bool bRight, const ARiverfrontCharacter& Other, float Weight)
 {
     if (!bSharedSeated || !Other.bSharedSeated || Weight <= 0.f) return;
     const FName Shoulder = bRight ? TEXT("Shoulderr") : TEXT("Shoulderl");
     const FName Elbow = bRight ? TEXT("Elbowr") : TEXT("Elbowl");
     const FName Wrist = bRight ? TEXT("Handr") : TEXT("Handl");
-    // Reach around the near shoulder and let the elbow open out as the partner leans in.
-    const FVector Contact = Other.BedBone(bRight ? TEXT("Shoulderl") : TEXT("Shoulderr"))
-        + Other.SeatFacing.RotateVector(FVector(-5., 0., bRight ? 4. : -3.));
-    const FVector Hand = FMath::Lerp(BedBone(Wrist), Contact, Weight);
-    const FVector Pole = BedBone(Shoulder) + SeatFacing.RotateVector(FVector(-19.,bRight ? 29. : -29.,-31.));
+    // One arm wraps behind the back. The partner returns the gesture with a hand on the near upper sleeve.
+    const FVector UpperArm=FMath::Lerp(Other.BedBone(TEXT("Shoulderr")),Other.BedBone(TEXT("Elbowr")),.35);
+    const FVector Contact=bRight ? Other.BedBone(TEXT("Shoulderr"))+Other.SeatFacing.RotateVector(FVector(2.5,1.,6.5))
+        : UpperArm+Other.SeatFacing.RotateVector(FVector(8.,1.,-2.));
+    const FVector Start=BedBone(Shoulder);
+    const FVector Arc=SeatFacing.RotateVector(bRight ? FVector(-10.,0.,19.) : FVector(4.,0.,8.));
+    const FVector Hand=FMath::Lerp(BedBone(Wrist),Contact,Weight)+Arc*FMath::Sin(PI*Weight);
+    const FVector Pole=(Start+Contact)*.5+SeatFacing.RotateVector(bRight ? FVector(-42.,0.,20.) : FVector(18.,-8.,-30.));
     ReachSeated(Shoulder,Elbow,Wrist,Hand,Pole);
+    ChangingMesh->RefreshBoneTransforms();
+    ChangingMesh->RefreshFollowerComponents();
+}
+
+void ARiverfrontCharacter::PoseEveningDetails(bool bRightTouch, float SceneWeight, float Touch, float Blink, float Smile, const FVector& SleeveDirection)
+{
+    if (!bSharedSeated || !ChangingMesh) return;
+    auto* Body=GetMesh();
+    const auto* Mesh=Body->GetSkeletalMeshAsset();
+    if (!Mesh) return;
+    EveningCurves.FindOrAdd(TEXT("EveningBlink"))=Blink*SceneWeight;
+    EveningCurves.FindOrAdd(TEXT("EveningSmile"))=Smile*SceneWeight;
+    const float Gaze=SceneWeight*(1.f-.8f*Blink)*.90f;
+    EveningCurves.FindOrAdd(TEXT("EveningGazeL"))=bRightTouch ? 0.f : Gaze;
+    EveningCurves.FindOrAdd(TEXT("EveningGazeR"))=bRightTouch ? Gaze : 0.f;
+    for (int32 I=0; I<2; ++I)
+    {
+        const bool Right=I!=0;
+        const float Contact=Right==bRightTouch ? Touch : 0.f;
+        EveningCurves.FindOrAdd(Right ? TEXT("EveningHandR") : TEXT("EveningHandL"))=
+            SceneWeight*FMath::Lerp(.28f,Right ? .80f : .48f,Contact);
+        const double Side=Right ? 1. : -1.;
+        const FName Wrist=Right ? TEXT("Handr") : TEXT("Handl");
+        const FName Elbow=Right ? TEXT("Elbowr") : TEXT("Elbowl");
+        // The native resident's palm faces medially at bind and the middle finger
+        // points forwards and down. Aim that frame into the lap or over the shoulder.
+        const FQuat RestPalm=FRotationMatrix::MakeFromXZ(FVector(-Side*.47,1.26,-1.15),FVector(Side,0,0)).ToQuat();
+        const FQuat Lap=FRotationMatrix::MakeFromXZ(FVector(.88,-Side*.30,-.30),-FVector::UpVector).ToQuat();
+        const FQuat TouchFrame=Right
+            ? FRotationMatrix::MakeFromXZ(FVector(.51,.15,-.85),FVector(-.80,-.18,-.30)).ToQuat()
+            : FRotationMatrix::MakeFromXZ(SeatFacing.UnrotateVector(SleeveDirection)+FVector(-.15,0.,.20),FVector(-1.,0.,0.)).ToQuat();
+        const FQuat Facing=SeatFacing.Quaternion()*FQuat::Slerp(Lap,TouchFrame,Contact);
+        const FQuat Bind=Mesh->GetComposedRefPoseMatrix(Wrist).ToQuat();
+        const FQuat Goal=Body->GetComponentQuat().Inverse()*Facing*RestPalm.Inverse()*Bind;
+        const FQuat Local=Body->GetSocketTransform(Elbow,RTS_Component).GetRotation().Inverse()
+            *Body->GetSocketTransform(Wrist,RTS_Component).GetRotation();
+        const FQuat Unposed=ChangingMesh->GetBoneTransformByName(Elbow,EBoneSpaces::ComponentSpace).GetRotation()*Local;
+        FTransform Hand=ChangingMesh->GetBoneTransformByName(Wrist,EBoneSpaces::ComponentSpace);
+        Hand.SetRotation(FQuat::Slerp(Unposed,Goal,SceneWeight).GetNormalized());
+        ChangingMesh->SetBoneTransformByName(Wrist,Hand,EBoneSpaces::ComponentSpace);
+    }
+    // The displayed component owns the pose; the animated source is hidden during the scene.
+    FAnimationRuntime::AppendActiveMorphTargets(Mesh,EveningCurves,ChangingMesh->ActiveMorphTargets,ChangingMesh->MorphTargetWeights);
     ChangingMesh->RefreshBoneTransforms();
     ChangingMesh->RefreshFollowerComponents();
 }
