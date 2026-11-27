@@ -29,7 +29,7 @@ void PoseForLens(ARiverfrontCharacter& Person, int32 Pose, double Weight, double
     switch (Pose)
     {
     case 0:
-        Left=FVector(5,-26,90); Right=FVector(5,26,90);
+        Left=FVector(8,-19,77); Right=FVector(8,19,77);
         Lean.Roll=Side*5.; Turn=Side*6.; break;
     case 1:
         Left=FVector(30,4,60); Right=FVector(0,27,29);
@@ -117,7 +117,7 @@ void ARiverfrontPlayerController::TakeCouplePhoto(int32 Pose)
     bPhotoRequested=false;
     const auto At=FRiverfrontFirstMorningWorld::HomePoint;
     const FVector Lens=At(-221,363.5,144.8);
-    Camera->SetActorLocationAndRotation(Lens,(At(-218,485,120)-Lens).Rotation());
+    Camera->SetActorLocationAndRotation(Lens,(At(-218,485,123)-Lens).Rotation());
     Camera->GetCameraComponent()->SetFieldOfView(64.f);
     if (PlayerCameraManager) PlayerCameraManager->SetGameCameraCutThisFrame();
 }
