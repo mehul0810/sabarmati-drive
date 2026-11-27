@@ -2292,7 +2292,7 @@ void ARiverfrontPlayerController::RunPostureReview(const FString& Folder)
 
 void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
 {
-    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Answer, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
+    enum class EVisit { Title, Bed, Fight, Camera, Retake, Keep, Archive, Invite, Answer, ChangeMind, Return, Kiss, Night, Finish, Sleep, Clothes, SelectCovered, CheckCovered, Change, Shop, Shelf, Back };
     struct FCheck
     {
         EVisit Step=EVisit::Title;
@@ -2407,6 +2407,7 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             if (!Check->bTrialShot)
             {
                 Shot(TEXT("phone-review.png")); Check->bTrialShot=true; return true;
+        bool RetriedInvite=false;
             }
             if (FScreenshotRequest::IsScreenshotRequested()) return true;
             if (!Click(TEXT("BedWallpaper"))) return Fail(TEXT("keep and use wallpaper"));
@@ -2430,7 +2431,17 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             SetControlRotation(FRotator(-10,89,0));
             if (!IsShowingMenu()) return true;
             if (!Click(TEXT("BedKiss"))) return Fail(TEXT("respond to invitation"));
-            Check->Step=EVisit::Kiss; break;
+            Check->Step=Check->RetriedInvite ? EVisit::Kiss : EVisit::ChangeMind; break;
+        case EVisit::ChangeMind:
+            if (GetWorld()->GetTimeSeconds()-BedBeatStart<.85) return true;
+            TogglePauseMenu(); Check->Step=EVisit::Return; break;
+        case EVisit::Return:
+            if (HomeScene!=EHomeScene::None) return true;
+            if (IsMoveInputIgnored() || RiverfrontLife::Load(ProfileSlot)->SharedPartnerActivities!=Check->Shared+2)
+                return Fail(TEXT("interrupt kiss before contact"));
+            SetControlRotation(FRotator(-12,90,0)); UpdateInteractionPrompt(); Interact();
+            if (!Click(TEXT("BedRomance"))) return Fail(TEXT("retry after withdrawing"));
+            Check->RetriedInvite=true; Check->Step=EVisit::Answer; break;
         case EVisit::Kiss:
             if (RomanceBeat==ERomanceBeat::LeanIn && GetWorld()->GetTimeSeconds()-BedBeatStart>1.85 && !Check->bKissShot)
             {
@@ -2546,6 +2557,9 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                         bFoundation|=Part->IsMaterialSectionShown(Skin,0) && !Part->IsMaterialSectionShown(Brief,0);
                 }
                 if (!bFoundation || Partner->GetWardrobeOutfit()!=RiverfrontLife::BaseLayer) return Fail(TEXT("empty layers on rendered partner"));
+                if (FVector::Distance(Walker->LipPoint(),Partner->LipPoint())>3.
+                    || FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head")))<18.)
+                    return Fail(TEXT("kiss contact and facial clearance"));
             }
             if (bRemove) break;
             if (!Click(TEXT("LifeClose")) || Partner->GetWardrobeOutfit()!=Id || IsMoveInputIgnored() || IsShowingMenu())

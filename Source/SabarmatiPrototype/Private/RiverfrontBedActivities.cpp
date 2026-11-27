@@ -179,7 +179,7 @@ void ARiverfrontPlayerController::UpdateRomance(double Age)
     if (Hold > 0.f)
     {
         SceneWalker->RestArmOnShoulder(true,*ScenePartner.Get(),Hold*EveningBlend);
-        const float Answer = bHolding ? FMath::SmoothStep(.55,2.65,Age) : Hold;
+        const float Answer = bHolding ? FMath::Min<double>(Hold,FMath::SmoothStep(.55,2.65,Age)) : Hold;
         ScenePartner->RestArmOnShoulder(false,*SceneWalker.Get(),Answer*EveningBlend);
     }
     if (bHolding && RestPhase==ERestPhase::Seated)
