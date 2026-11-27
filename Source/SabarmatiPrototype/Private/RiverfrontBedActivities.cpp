@@ -71,6 +71,7 @@ void ARiverfrontPlayerController::EndBedVisit()
 
 FString ARiverfrontPlayerController::BedPrompt() const
 {
+    if (HomeScene==EHomeScene::PorchDance) return TEXT("Finish dancing");
     if (HomeScene == EHomeScene::BedRest)
         return RestPhase==ERestPhase::Seated || RestPhase==ERestPhase::Settled ? TEXT("Bedside choices") : TEXT("Getting comfortable · Esc to get up");
     if (HomeScene == EHomeScene::PillowFight)
@@ -81,6 +82,7 @@ FString ARiverfrontPlayerController::BedPrompt() const
 
 void ARiverfrontPlayerController::BedInteract()
 {
+    if (HomeScene==EHomeScene::PorchDance) { StopPorchDance(); return; }
     if (IsShowingMenu()) return;
     if (HomeScene == EHomeScene::BedRest) { OpenRestChoices(); return; }
     if (HomeScene == EHomeScene::PillowFight)
@@ -99,6 +101,7 @@ void ARiverfrontPlayerController::BedInteract()
 
 void ARiverfrontPlayerController::UpdateBedActivity()
 {
+    if (HomeScene==EHomeScene::PorchDance) { UpdatePorchDance(GetWorld()->GetDeltaSeconds()); return; }
     if (HomeScene == EHomeScene::BedRest || HomeScene==EHomeScene::Romance) { UpdateBedRest(GetWorld()->GetDeltaSeconds()); return; }
     if (!SceneWalker.IsValid() || !ScenePartner.IsValid() || GetPawn() != SceneWalker.Get())
     {

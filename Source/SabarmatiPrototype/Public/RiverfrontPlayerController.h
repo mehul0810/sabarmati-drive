@@ -107,7 +107,7 @@ private:
     float BestTrial=0.f;
     double TrialStart=0., MessageUntil=0.;
     FString InteractionMessage;
-    enum class EInteraction : uint8 { None, Bed, Place, Shower, Dinner, Television, Balcony, Partner, Pedestrian, ParkedCar, Traffic };
+    enum class EInteraction : uint8 { None, Bed, Place, Shower, Dinner, Television, Balcony, PorchRadio, Partner, Pedestrian, ParkedCar, Traffic };
     struct FInteractionTarget
     {
         EInteraction Kind = EInteraction::None;
@@ -140,7 +140,7 @@ private:
     bool bShowering = false;
     FTimerHandle ShowerTimer;
     TWeakObjectPtr<ACameraActor> ShowerCamera;
-    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance, BedRest };
+    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance, BedRest, PorchDance };
     EHomeScene HomeScene = EHomeScene::None;
     class ARiverfrontCharacter* HomeWalker() const;
     bool StartHomeScene(EHomeScene Scene);
@@ -149,6 +149,15 @@ private:
     void OpenBedMenu();
     void ChooseBedScene(EHomeScene Scene);
     void StartBedSleep();
+    void InvitePorchDance();
+    void StartPorchDance();
+    void UpdatePorchDance(float Dt);
+    void StopPorchDance();
+    void CarRadio();
+    bool PlaySharedTune(USceneComponent* Speaker);
+    TWeakObjectPtr<class UAudioComponent> SharedTune;
+    double DanceStart=-1., DanceStop=-1., RadioInvited=0.;
+    bool bWalkerWest=false;
     enum class ERestPhase : uint8 { Approach, Sit, Seated, Recline, Settled, Rise };
     ERestPhase RestPhase = ERestPhase::Approach;
     float RestProgress = 0.f;
@@ -301,6 +310,7 @@ private:
     void RunMorningReview();
     void RunBedActivitiesReview(const FString& Folder);
     void RunPostureReview(const FString& Folder);
+    void RunRadioReview(const FString& Folder, bool Reopen);
     void RunPartnerReview(bool bContinue, const FString& Folder);
     void RunHomeRoutineReview(bool bContinue, const FString& Folder);
     void RunAwarenessReview();

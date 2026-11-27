@@ -53,6 +53,9 @@ public:
     bool SitInPlace(const FVector& Seat, double Yaw);
     void LeaveSeatedPose();
     bool BeginBedRest(const FVector& Seat);
+    bool BeginPorchDance();
+    bool IsPorchDancing() const { return bPorchDancing; }
+    void DanceStep(double Beats, float Weight, bool Reply);
     void SampleBedRest(float Sit, float Recline);
     bool IsSeatedInPlace() const { return bSharedSeated; }
     void PoseBedActivity(const FVector& Left, const FVector& Right, const FRotator& Lean, float HeadYaw, const FVector* KissPoint=nullptr, float KissWeight=0.f);
@@ -120,6 +123,8 @@ private:
     void BeginCrouch();
     void EndCrouch();
     float CrouchCameraDrop = 0.f;
+    bool PrepareGroundedPose();
+    bool bPorchDancing = false;
     bool bSharedSeated = false;
     FTransform BeforeSharedSeat;
     FTransform SeatedHead, SeatedSpine;

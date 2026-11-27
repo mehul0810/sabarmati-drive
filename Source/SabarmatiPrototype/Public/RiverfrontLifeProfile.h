@@ -65,6 +65,7 @@ namespace RiverfrontLife
     URiverfrontLocalProfile* PartnerAppearance(const URiverfrontLocalProfile& Player);
     FText DressPartner(const FString& Slot, EDressingAction Action, FName Item);
     FText SetPartnerSleepwear(const FString& Slot, bool bSleepwear);
+    FText RememberPorchSong(const FString& Slot);
     FText SetPhoneWallpaper(const FString& Slot, const FString& Photo);
     FText SaveFilmBookmark(const FString& Slot, FName Film, int32 Milliseconds);
     FText TryOn(URiverfrontLocalProfile& FittingCopy, EDressingAction Action, FName Item);

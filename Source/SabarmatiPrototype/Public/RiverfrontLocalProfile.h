@@ -50,6 +50,7 @@ public:
     UPROPERTY(SaveGame) int32 CompletedPrintDeliveries = 0;
     UPROPERTY(SaveGame) int32 PartnerConnection = 100;
     UPROPERTY(SaveGame) int32 SharedPartnerActivities = 0;
+    UPROPERTY(SaveGame) bool bSharedPorchSong = false;
     UPROPERTY(SaveGame) TArray<FName> PartnerOwnedItems;
     UPROPERTY(SaveGame) FName PartnerTop;
     UPROPERTY(SaveGame) bool bPartnerSleepwear = false;

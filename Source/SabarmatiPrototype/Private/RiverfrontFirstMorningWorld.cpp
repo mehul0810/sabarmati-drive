@@ -504,6 +504,14 @@ void FRiverfrontFirstMorningWorld::Build(ARiverfrontWorld& World)
     for (int32 I=0; I<=30; ++I)
         Part(ETint::Rail,-358+I*(716./30.),-122,Upper+53,3,5,99,true);
 
+    // A compact portable radio on the existing porch rail shelf.
+    Part(ETint::Timber,137,-108,Upper+86,58,21,4);
+    Part(ETint::WoodDark,137,-106,Upper+99,34,12,22);
+    Part(ETint::Rail,133,-99.7,Upper+99,22,1,16);
+    for (int32 I=0; I<6; ++I) Part(ETint::Timber,133,-99,Upper+93+I*2.4,20,.6,.65);
+    Part(ETint::Brass,150,-99.7,Upper+102,5,2,5);
+    Member(ETint::Rail,{150,-106,Upper+110},{158,-108,Upper+135},.9);
+
     // A 1.7 m clear common stair. Individual <17 cm treads are traversable by UE CharacterMovement.
     Part(ETint::PaleStone,455,(Landing+741.)*.5,Upper-8,176,741.-Landing,16,true);
     for (int32 I=0; I<ApartmentStairTreads; ++I)

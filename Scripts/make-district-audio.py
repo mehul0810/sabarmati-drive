@@ -10,10 +10,33 @@ from pathlib import Path
 RATE=24000
 TAU=2*math.pi
 DURATIONS={"Engine":2.0,"Tyres":3.0,"Horn":.53,"Shift":.19,"FootStone":.24,
-           "FootGrit":.26,"Rain":7.0,"River":9.0,"Wind":8.0,"TeaBell":.83,"Contact":.34,"MarketVoices":11.4,"DistantTraffic":13.2}
+           "FootGrit":.26,"Rain":7.0,"River":9.0,"Wind":8.0,"TeaBell":.83,"Contact":.34,"MarketVoices":11.4,"DistantTraffic":13.2,"PorchRefrain":9.6}
 LOOPS={"Engine","Tyres","Rain","River","Wind","MarketVoices","DistantTraffic"}
 
+def porch_refrain():
+    """Four original bars of electric keys and muted bass at 100 BPM."""
+    melody=(64,0,67,69,0,67,64,62, 60,0,64,67,0,64,62,0,
+            62,65,0,69,67,0,65,62, 59,0,62,65,64,62,60,0)
+    bass=(48,45,50,43)
+    step=round(.30*RATE)
+    pcm=array.array("h")
+    for i,note in enumerate(melody):
+        pitch=440*2**((note-69)/12)
+        low=440*2**((bass[i//8]-69)/12)
+        for j in range(step):
+            t=j/RATE
+            beat=t+(i%2)*.30
+            keys=min(1,t/.009,(step-j)/(.04*RATE))*(1-t)
+            keys*=math.sin(TAU*pitch*t)+.19*math.sin(2*TAU*pitch*t) if note else 0
+            bass_env=min(1,beat/.015)*max(0,1-beat/.56)
+            low_note=bass_env*(math.sin(TAU*low*beat)+.17*math.sin(2*TAU*low*beat))
+            fade=min(1,(len(melody)*step-i*step-j)/(.28*RATE))
+            pcm.append(round(fade*(8200*keys+4800*low_note)))
+    return pcm
+
 def sound(name, index, seconds):
+    if name=="PorchRefrain":
+        return porch_refrain()
     rng=random.Random(4613+index)
     slow=mid=prior=0.
     values=[]

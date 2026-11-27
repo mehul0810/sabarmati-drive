@@ -667,6 +667,7 @@ void ARiverfrontPlayerController::SetupInputComponent()
     InputComponent->BindAction(TEXT("StreetTravel"),IE_Pressed,this,&ARiverfrontPlayerController::TravelToDestination);
     InputComponent->BindAction(TEXT("NextDestination"),IE_Pressed,this,&ARiverfrontPlayerController::CycleDestination);
     InputComponent->BindAction(TEXT("MiniMap"),IE_Pressed,this,&ARiverfrontPlayerController::ToggleMap);
+    InputComponent->BindAction(TEXT("CarRadio"),IE_Pressed,this,&ThisClass::CarRadio);
     InputComponent->BindAction(TEXT("ShowControls"),IE_Pressed,this,&ARiverfrontPlayerController::ToggleControls);
     InputComponent->BindAction(TEXT("RoadChallenge"),IE_Pressed,this,&ARiverfrontPlayerController::ToggleChallenge);
     InputComponent->BindAction(TEXT("UsePlace"),IE_Pressed,this,&ARiverfrontPlayerController::InteractWithPlace);
@@ -1311,6 +1312,7 @@ FText ARiverfrontPlayerController::AdvanceLifeHourLabel() const
 
 void ARiverfrontPlayerController::TogglePauseMenu()
 {
+    if (HomeScene==EHomeScene::PorchDance) { StopPorchDance(); return; }
     if (HomeScene == EHomeScene::BedRest || HomeScene==EHomeScene::Romance) { RiseFromBed(); return; }
     if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
     if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }

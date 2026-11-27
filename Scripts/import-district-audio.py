@@ -19,7 +19,7 @@ def attenuation(name,inner,outer):
 near=attenuation("ATT_Near",125,2200)
 far=attenuation("ATT_Street",420,8800)
 loops={"Engine","Tyres","Rain","River","Wind","MarketVoices","DistantTraffic"}
-for name in ("Engine","Tyres","Horn","Shift","FootStone","FootGrit","Rain","River","Wind","TeaBell","Contact","MarketVoices","DistantTraffic"):
+for name in ("Engine","Tyres","Horn","Shift","FootStone","FootGrit","Rain","River","Wind","TeaBell","Contact","MarketVoices","DistantTraffic","PorchRefrain"):
     key="S_"+name
     file=src/(key+".wav")
     if not file.is_file(): raise RuntimeError(str(file))
@@ -30,6 +30,7 @@ for name in ("Engine","Tyres","Horn","Shift","FootStone","FootGrit","Rain","Rive
     wave=assets.load_asset(dest+"/"+key)
     if not isinstance(wave,ue.SoundWave): raise RuntimeError(key)
     wave.set_editor_property("looping",name in loops)
-    wave.set_editor_property("attenuation_settings",near if name in ("FootStone","FootGrit","TeaBell","Shift","Contact") else far)
+    attenuation_asset=near if name in ("FootStone","FootGrit","TeaBell","Shift","Contact") else far
+    wave.set_editor_property("attenuation_settings",None if name=="PorchRefrain" else attenuation_asset)
     if not assets.save_loaded_asset(wave,False): raise RuntimeError(key)
 ue.log("SABARMATI SPATIAL AUDIO SAVED")

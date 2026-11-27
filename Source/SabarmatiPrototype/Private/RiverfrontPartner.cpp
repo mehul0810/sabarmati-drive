@@ -73,7 +73,7 @@ bool ARiverfrontPartner::TakeCompletedWalk()
 void ARiverfrontPartner::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (IsSeatedInPlace() || IsLyingOnBed()) return;
+    if (IsSeatedInPlace() || IsLyingOnBed() || IsPorchDancing()) return;
     if (IsFollowing()) FollowWalk(DeltaSeconds);
     LookTime = FMath::Max(0.f, LookTime - DeltaSeconds);
     const auto* Player = LookTarget.Get();

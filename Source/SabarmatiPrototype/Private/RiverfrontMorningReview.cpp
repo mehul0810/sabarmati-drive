@@ -7,6 +7,8 @@
 #include "RiverfrontGameMode.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/AudioComponent.h"
+#include "Misc/App.h"
 #include "Components/PoseableMeshComponent.h"
 #include "RiverfrontFirstMorningWorld.h"
 #include "RiverfrontLifeProfile.h"
@@ -258,6 +260,11 @@ void ARiverfrontPlayerController::RunMorningReview()
     {
         UE_LOG(LogTemp,Error,TEXT("Morning review failed initial save or folder check: %s, continue=%d, profile=%d"),*Folder,bContinue,HasLocalProfile());
         FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("GrandRadio")))
+    {
+        RunRadioReview(Folder,bContinue);
         return;
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("GrandPosture")))
@@ -2144,6 +2151,108 @@ void ARiverfrontPlayerController::RunPartnerReview(bool bContinue, const FString
         }));
 }
 
+void ARiverfrontPlayerController::RunRadioReview(const FString& Folder, bool Reopen)
+{
+    enum class EStep { Title, SetUp, Tune, Cancel, Repeat, Dance, Door, Drive, Listen, Playing };
+    struct FCheck { EStep Step=EStep::Title; double Start=FPlatformTime::Seconds(), Mark=0.; bool Picture=false; };
+    auto Test=MakeShared<FCheck>();
+    if (!FParse::Param(FCommandLine::Get(),TEXT("DeterministicAudio"))) FApp::SetVolumeMultiplier(0.f);
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Folder,Reopen,Test](float)
+    {
+        const double Now=FPlatformTime::Seconds();
+        const auto End=[&](bool Pass,const TCHAR* Reason)
+        {
+            UE_LOG(LogTemp,Display,TEXT("Grand City radio %s at %d: %s; reopened=%d"),Pass?TEXT("passed"):TEXT("failed"),int(Test->Step),Reason,Reopen);
+            FPlatformMisc::RequestExitWithStatus(false,Pass?0:1); return false;
+        };
+        if (Now-Test->Start>105.) return End(false,TEXT("timeout"));
+        const auto Click=[&](FName Tag){return PressMorningButton(Overlay,Tag);};
+        const auto At=FRiverfrontFirstMorningWorld::HomePoint;
+        auto* Walker=Cast<ARiverfrontCharacter>(GetPawn());
+        const auto* Mode=GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+        auto* Car=Mode?Mode->GetCar():nullptr;
+        switch(Test->Step)
+        {
+        case EStep::Title:
+            if (!HasLocalProfile())
+            {
+                auto Name=FindMorningControl(Overlay,TEXT("MorningName"));
+                if (!Name) break;
+                StaticCastSharedPtr<SEditableTextBox>(Name)->SetText(FText::FromString(TEXT("Porch Review")));
+                if (!Click(TEXT("MorningCreateProfile"))) return End(false,TEXT("create"));
+                break;
+            }
+            if (Click(TEXT("MorningStart"))) { Test->Step=EStep::SetUp; Test->Mark=Now; }
+            break;
+        case EStep::SetUp:
+            if (bWaking || !Walker || !Partner.IsValid() || Now-Test->Mark<5.) break;
+            if (Reopen)
+            {
+                if (!RiverfrontLife::Load(ProfileSlot)->bSharedPorchSong) return End(false,TEXT("saved preset"));
+                Test->Step=EStep::Door; break;
+            }
+            if (!Walker->TeleportTo(At(139,-58,95),FRotator::ZeroRotator)
+                || !Partner->TeleportTo(At(49,-58,95),FRotator::ZeroRotator)) return End(false,TEXT("reach porch"));
+            Test->Mark=Now; Test->Step=EStep::Tune; break;
+        case EStep::Tune:
+            if (!Walker || Now-Test->Mark<.45) break;
+            SetControlRotation(FRotator(-8,78,0));
+            if (UpdateInteractionPrompt().Action!=TEXT("Tune the porch radio"))
+            {
+                UE_LOG(LogTemp,Display,TEXT("Porch review location %s grounded=%d prompt='%s'"),*Walker->GetActorLocation().ToString(),
+                    Walker->GetCharacterMovement()->IsMovingOnGround(),*UpdateInteractionPrompt().Action);
+                return End(false,TEXT("radio prompt"));
+            }
+            Interact(); if (!Click(TEXT("RadioDance"))) return End(false,TEXT("accept"));
+            Test->Step=EStep::Cancel; break;
+        case EStep::Cancel:
+            if (DanceStart<0. || GetWorld()->GetTimeSeconds()-DanceStart<1.) break;
+            TogglePauseMenu(); Test->Step=EStep::Repeat; break;
+        case EStep::Repeat:
+            if (HomeScene!=EHomeScene::None) break;
+            if (IsMoveInputIgnored() || RiverfrontLife::Load(ProfileSlot)->bSharedPorchSong
+                || UpdateInteractionPrompt().Action!=TEXT("Tune the porch radio")) return End(false,TEXT("cancel without earning preset"));
+            Interact(); if (!Click(TEXT("RadioDance"))) return End(false,TEXT("second invitation"));
+            Test->Step=EStep::Dance; break;
+        case EStep::Dance:
+            if (HomeScene!=EHomeScene::None)
+            {
+                if (DanceStart>=0. && !Test->Picture && GetWorld()->GetTimeSeconds()-DanceStart>2.)
+                { FScreenshotRequest::RequestScreenshot(Folder/TEXT("porch-two-step.png"),true,false,false,FIntRect(),true); Test->Picture=true; }
+                break;
+            }
+            if (!Test->Picture || IsMoveInputIgnored() || !RiverfrontLife::Load(ProfileSlot)->bSharedPorchSong)
+                return End(false,TEXT("refrain and save"));
+            Test->Step=EStep::Door; break;
+        case EStep::Door:
+            if (!Walker || !Car) return End(false,TEXT("parked car"));
+            {
+                const FVector Door=Car->DoorInteractionPoint(Walker->GetActorLocation());
+                const FVector Out=(Door-Car->GetActorLocation()).GetSafeNormal2D();
+                if (!Walker->TeleportTo(Door+Out*53.+FVector::UpVector*88.,(-Out).Rotation())) return End(false,TEXT("reach parked door"));
+                SetControlRotation((-Out).Rotation()); Test->Mark=Now; Test->Step=EStep::Drive;
+            }
+            break;
+        case EStep::Drive:
+            if (Now-Test->Mark<.4) break;
+            if (!UpdateInteractionPrompt().Action.StartsWith(TEXT("Enter")) || ShownInteraction.Actor!=Car)
+                return End(false,TEXT("enter selected vehicle"));
+            Interact(); Test->Mark=Now; Test->Step=EStep::Listen; break;
+        case EStep::Listen:
+            if (Now-Test->Mark<.7) break;
+            if (GetPawn()!=Car) return End(false,TEXT("driver possession"));
+            InputKey(FInputKeyEventArgs(GetWorld()->GetGameViewport()->Viewport,FInputDeviceId::CreateFromInternalId(0),EKeys::J,IE_Pressed,FPlatformTime::Cycles64()));
+            Test->Mark=Now; Test->Step=EStep::Playing; break;
+        case EStep::Playing:
+            if (Now-Test->Mark<.18) break;
+            UE_LOG(LogTemp,Display,TEXT("Dashboard verification: notice='%s', audio=%d, playing=%d"),
+                *InteractionMessage, SharedTune.IsValid(), SharedTune.IsValid() && SharedTune->IsPlaying());
+            return End(SharedTune.IsValid() && SharedTune->IsPlaying(),TEXT("dashboard audio component"));
+        }
+        return true;
+    }));
+}
+
 void ARiverfrontPlayerController::RunPostureReview(const FString& Folder)
 {
     enum class EStep { Title, Wake, Down, Blocked, Clear, Enter, Sitting, Lie, Rest, Leave, Interrupted, Recovered, Sleep, Walk };
@@ -2298,6 +2407,7 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
         EVisit Step=EVisit::Title;
         double Start=FPlatformTime::Seconds();
         bool bPillowShot=false, bKissShot=false, bTrialShot=false, bHugShot=false, bChanging=false, bSelected=false, bTaken=false;
+        bool RetriedInvite=false;
         int32 Garment=0;
         double ChangeAt=0.;
         TArray<FName> Layers;
@@ -2407,7 +2517,6 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
             if (!Check->bTrialShot)
             {
                 Shot(TEXT("phone-review.png")); Check->bTrialShot=true; return true;
-        bool RetriedInvite=false;
             }
             if (FScreenshotRequest::IsScreenshotRequested()) return true;
             if (!Click(TEXT("BedWallpaper"))) return Fail(TEXT("keep and use wallpaper"));
@@ -2448,6 +2557,9 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                 UE_LOG(LogTemp,Display,TEXT("Evening contact check: outer lip separation %.1f cm; head joints %.1f cm"),
                     FVector::Distance(Walker->LipPoint(),Partner->LipPoint()),
                     FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head"))));
+                if (FVector::Distance(Walker->LipPoint(),Partner->LipPoint())>3.
+                    || FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head")))<18.)
+                    return Fail(TEXT("kiss contact and facial clearance"));
                 Shot(TEXT("quiet-kiss.png")); Check->bKissShot=true;
             }
             if (!IsShowingMenu()) return true;
@@ -2557,9 +2669,6 @@ void ARiverfrontPlayerController::RunBedActivitiesReview(const FString& Folder)
                         bFoundation|=Part->IsMaterialSectionShown(Skin,0) && !Part->IsMaterialSectionShown(Brief,0);
                 }
                 if (!bFoundation || Partner->GetWardrobeOutfit()!=RiverfrontLife::BaseLayer) return Fail(TEXT("empty layers on rendered partner"));
-                if (FVector::Distance(Walker->LipPoint(),Partner->LipPoint())>3.
-                    || FVector::Distance(Walker->BedBone(TEXT("Head")),Partner->BedBone(TEXT("Head")))<18.)
-                    return Fail(TEXT("kiss contact and facial clearance"));
             }
             if (bRemove) break;
             if (!Click(TEXT("LifeClose")) || Partner->GetWardrobeOutfit()!=Id || IsMoveInputIgnored() || IsShowingMenu())

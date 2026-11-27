@@ -420,6 +420,16 @@ FText RiverfrontLife::SetPartnerSleepwear(const FString& Slot, bool bSleepwear)
     });
 }
 
+FText RiverfrontLife::RememberPorchSong(const FString& Slot)
+{
+    return Update(Slot, [](URiverfrontLocalProfile& Profile)
+    {
+        if (!Profile.bSharedPorchSong) ++Profile.SharedPartnerActivities;
+        Profile.bSharedPorchSong=true;
+        return FText::GetEmpty();
+    });
+}
+
 FText RiverfrontLife::SetPhoneWallpaper(const FString& Slot, const FString& Photo)
 {
     return Update(Slot, [&Photo](URiverfrontLocalProfile& Profile)

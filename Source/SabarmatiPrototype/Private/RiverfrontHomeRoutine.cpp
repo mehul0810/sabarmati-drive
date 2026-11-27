@@ -8,6 +8,7 @@
 #include "RiverfrontWorld.h"
 
 #include "Camera/CameraActor.h"
+#include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
@@ -168,7 +169,12 @@ void ARiverfrontPlayerController::EndHomeScene()
         DraftPhoto.Reset();
     }
     bPhotoRequested = false;
-    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest && HomeScene != EHomeScene::Romance;
+    if (HomeScene==EHomeScene::PorchDance && SharedTune.IsValid())
+    {
+        SharedTune->Stop();
+        SharedTune.Reset();
+    }
+    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest && HomeScene != EHomeScene::Romance && HomeScene != EHomeScene::PorchDance;
     HomeScene = EHomeScene::None;
     GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (auto* Walker = SceneWalker.Get()) Walker->LeaveSeatedPose();

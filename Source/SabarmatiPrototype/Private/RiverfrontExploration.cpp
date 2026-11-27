@@ -142,6 +142,7 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
         Home(EInteraction::Shower, FRiverfrontFirstMorningWorld::ShowerPoint(), 90.);
         Home(EInteraction::Dinner, FRiverfrontFirstMorningWorld::DinnerPoint(), 94.);
         Home(EInteraction::Television, FRiverfrontFirstMorningWorld::TelevisionPoint(), 86.);
+        Home(EInteraction::PorchRadio, FRiverfrontFirstMorningWorld::HomePoint(137,-62,95), 80.);
         Home(EInteraction::Balcony, FRiverfrontFirstMorningWorld::BalconyPoint(), 64.);
     }
     for (int32 Index=0;Index<Sites.Num();++Index)
@@ -210,6 +211,10 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
     case EInteraction::Television:
         Prompt.Action = TEXT("Choose a film");
         Prompt.Subject = TEXT("Television");
+        break;
+    case EInteraction::PorchRadio:
+        Prompt.Action=TEXT("Tune the porch radio");
+        Prompt.Subject=TEXT("Flat 2B");
         break;
     case EInteraction::Balcony:
         Prompt.Action = TEXT("Spend time on the balcony");
@@ -332,6 +337,7 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
     if (Target.Kind==EInteraction::Shower) { StartShower(); return; }
     if (Target.Kind==EInteraction::Dinner) { StartHomeScene(EHomeScene::Meal); return; }
     if (Target.Kind==EInteraction::Television) { OpenFilmMenu(); return; }
+    if (Target.Kind==EInteraction::PorchRadio) { InvitePorchDance(); return; }
     if (Target.Kind==EInteraction::Balcony) { StartHomeScene(EHomeScene::Balcony); return; }
     if (Target.Kind==EInteraction::Partner) { OpenPartnerMenu(); return; }
     if (Target.Kind==EInteraction::Pedestrian)
