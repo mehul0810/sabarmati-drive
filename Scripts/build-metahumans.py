@@ -68,7 +68,7 @@ def create_mic(mname, mat_folder, parent_path, textures=None, scalars=None, vect
     return mic
 
 
-def build_character(name, preset_path, slots, skin_tint, iris_brightness):
+def build_character(name, preset_path, slots, skin_tint, iris_brightness, alt_hair_path=None):
     sub = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     eal = unreal.EditorAssetLibrary
@@ -278,6 +278,36 @@ def build_character(name, preset_path, slots, skin_tint, iris_brightness):
                 "saved": ok,
             }
 
+    if alt_hair_path:
+        # The wardrobe mirror offers one long and one cropped cut per resident. Save the
+        # alternate groom binding beside the primary one so the runtime can swap strand hair
+        # without rebuilding the character in the editor.
+        try:
+            if actor:
+                actor.destroy_actor()
+            if replace_slot_item(ch, sub, "Hair", alt_hair_path):
+                sub.assemble_for_preview(ch)
+                alt_actor = sub.spawn_meta_human_actor(ch)
+                if alt_actor:
+                    for comp in alt_actor.get_components_by_class(unreal.GroomComponent):
+                        if comp.get_name() != "Hair":
+                            continue
+                        ba = comp.get_editor_property("binding_asset")
+                        if ba and saved_face:
+                            gb_path = f"{groom_folder}/GB_{name}_HairAlt"
+                            if eal.does_asset_exist(gb_path):
+                                eal.delete_asset(gb_path)
+                            saved_alt = asset_tools.duplicate_asset(f"GB_{name}_HairAlt", groom_folder, ba)
+                            if saved_alt:
+                                saved_alt.set_editor_property("target_skeletal_mesh", saved_face)
+                                ok = eal.save_loaded_asset(saved_alt, False)
+                                summary["alt_hair"] = {"asset": saved_alt.get_path_name(), "saved": ok}
+                    alt_actor.destroy_actor()
+                replace_slot_item(ch, sub, "Hair", slots["Hair"])
+                sub.assemble_for_preview(ch)
+        except Exception as exc:
+            summary["alt_hair"] = {"error": str(exc)}
+
     sub.remove_object_to_edit(ch)
     return summary
 
@@ -295,6 +325,7 @@ def main():
         },
         unreal.LinearColor(0.82, 0.64, 0.52, 1.0),
         0.22,
+        "/MetaHumanCharacter/Optional/Grooms/Bindings/Hair/WI_Hair_M_BobStraight.WI_Hair_M_BobStraight",
     )
     report["Arjun"] = build_character(
         "Arjun",
@@ -306,6 +337,7 @@ def main():
         },
         unreal.LinearColor(0.66, 0.50, 0.40, 1.0),
         0.24,
+        "/MetaHumanCharacter/Optional/Grooms/Bindings/Hair/WI_Hair_S_BuzzCut.WI_Hair_S_BuzzCut",
     )
 
     report["bp_pawns"] = unreal.SabarmatiMetaHumanTools.create_sabarmati_pawn_blueprints()

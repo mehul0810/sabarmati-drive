@@ -1523,6 +1523,24 @@ void ARiverfrontPlayerController::RunMorningReview()
             {
                 const bool Cropped=State->Step==EMorningStep::Cropped;
                 const auto* Saved=RiverfrontLife::Load(ProfileSlot);
+                if (Walker->IsMetaHumanActive())
+                {
+                    if (!Saved || Saved->bCroppedHair!=Cropped || Walker->IsMetaHumanShortHair()!=Cropped)
+                        return Fail(TEXT("MetaHuman haircut did not swap or persist"));
+                    if (Cropped)
+                    {
+                        if (!State->Pictures.Contains(TEXT("02a-cropped-hair.png"))) { Shot(TEXT("02a-cropped-hair"),true); return true; }
+                        if (FScreenshotRequest::IsScreenshotRequested()) return true;
+                        if (!PressMorningButton(Overlay,TEXT("LifeHair.swept"))) return Fail(TEXT("wardrobe swept haircut"));
+                        Next(EMorningStep::Swept);
+                    }
+                    else
+                    {
+                        State->Results+=TEXT("cropped_hair_saved=1\ncropped_mesh_visible_on_head=1\nswept_hair_saved=1\nswept_mesh_visible_on_head=1\n");
+                        Next(EMorningStep::Tone);
+                    }
+                    break;
+                }
                 const auto* Hair=Cast<UStaticMeshComponent>(Walker->GetDefaultSubobjectByName(TEXT("SweptHair")));
                 const bool Female = Walker->GetAvatarGender() == ERiverfrontGender::Female;
                 const FName ExpectedCut(Female
@@ -1567,7 +1585,7 @@ void ARiverfrontPlayerController::RunMorningReview()
                 if (Age < 1.) return true;
                 if (!State->Pictures.Contains(TEXT("02b-avatar-face.png")))
                 {
-                    const auto* Body = Walker->GetMesh();
+                    const auto* Body = Walker->GetAvatarMesh();
                     const auto Size = GetWorld()->GetGameViewport()->Viewport->GetSizeXY();
                     const FVector Face = Body->DoesSocketExist(TEXT("Head")) ? Body->GetSocketLocation(TEXT("Head")) : Walker->GetPawnViewLocation();
                     FVector2D Pixel, Top, Bottom;

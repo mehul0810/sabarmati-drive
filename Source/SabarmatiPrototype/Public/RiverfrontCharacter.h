@@ -26,6 +26,7 @@ class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class UGroomComponent;
+class UGroomBindingAsset;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UAnimSequence;
@@ -102,6 +103,7 @@ public:
     DECLARE_FUNCTION(execFillMotionProperties);
 
     bool IsMetaHumanActive() const { return bMetaHumanActive; }
+    bool IsMetaHumanShortHair() const { return bMetaHumanShortHair; }
     virtual void Landed(const FHitResult& Hit) override;
     void ClearSocialHandGoals();
     void SetBodyGesturePose(float ForwardLeanDeg, float HeadTiltDeg, float Smile, bool bCloseEyes);
@@ -272,12 +274,17 @@ private:
     void WriteSandboxMotionProperties(const UScriptStruct* Struct, void* OutAddr) const;
     void SetupMetaHumanAvatar(ERiverfrontGender Gender);
     void UpdateMetaHumanWardrobeMaterials();
+    void ApplyMetaHumanHaircut(bool bCropped);
     void AttachWristwatchToActiveBody();
     void UseWardrobeMesh(USkeletalMesh* Model, bool bKurta);
 
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanBody;
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanFace;
     UPROPERTY() TArray<TObjectPtr<UGroomComponent>> MetaHumanGrooms;
+    UPROPERTY() TObjectPtr<UGroomComponent> MetaHumanHair;
+    UPROPERTY() TObjectPtr<UGroomBindingAsset> MetaHumanHairPrimary;
+    UPROPERTY() TObjectPtr<UGroomBindingAsset> MetaHumanHairAlternate;
+    bool bMetaHumanShortHair = false;
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanClothTop;
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanClothBottom;
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanShoes;

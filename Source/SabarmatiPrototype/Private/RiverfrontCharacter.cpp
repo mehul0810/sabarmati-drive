@@ -421,6 +421,7 @@ void ARiverfrontCharacter::UpdateAirAnimation()
 
 bool ARiverfrontCharacter::SupportsPublicHaircut() const
 {
+    if (bMetaHumanActive) return MetaHumanHairAlternate != nullptr;
     if (bBlueprintAvatarActive) return bSupportsBlueprintHaircuts;
     return DefaultAvatarMesh && SweptHaircut && CroppedHaircut &&
         DefaultAvatarMesh->GetPathName().StartsWith(TEXT("/Game/Sabarmati/Riverfront/People/"));
@@ -433,6 +434,11 @@ void ARiverfrontCharacter::SetCroppedHair(bool bCropped)
     if (bBlueprintAvatarActive)
     {
         if (bChanged) ReceiveAvatarAppearance(WardrobeOutfit, WardrobeAccessory, WardrobeTone, bCroppedHair);
+        return;
+    }
+    if (bMetaHumanActive)
+    {
+        ApplyMetaHumanHaircut(bCroppedHair);
         return;
     }
     UpdateHair();
@@ -486,6 +492,10 @@ void ARiverfrontCharacter::ApplyProfileAppearance(const URiverfrontLocalProfile&
         SetupMetaHumanAvatar(AvatarGender);
     }
     ApplyWardrobeLook(Profile.EquippedOutfit, Profile.EquippedAccessory, Profile.AppearanceTone);
+    if (bMetaHumanActive)
+    {
+        ApplyMetaHumanHaircut(bCroppedHair);
+    }
     ShowHeldWardrobeItem(Profile.HeldWardrobeItem);
 }
 
@@ -1890,6 +1900,10 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         }
     }
     MetaHumanGrooms.Reset();
+    MetaHumanHair = nullptr;
+    MetaHumanHairPrimary = nullptr;
+    MetaHumanHairAlternate = nullptr;
+    bMetaHumanShortHair = false;
 
     const TCHAR* GroomSlots[] = {TEXT("Hair"), TEXT("Eyebrows"), TEXT("Eyelashes"), TEXT("Beard"), TEXT("Mustache")};
     for (const TCHAR* Slot : GroomSlots)
@@ -1922,11 +1936,22 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
                     GroomComp->SetForcedLOD(2);
                     GroomComp->SetCastShadow(false);
                 }
+                if (FString(Slot) == TEXT("Hair"))
+                {
+                    MetaHumanHair = GroomComp;
+                    MetaHumanHairPrimary = Binding;
+                }
                 MetaHumanGrooms.Add(GroomComp);
             }
         }
     }
 
+    const FString AlternateHairPath = FString::Printf(TEXT("%s/Grooms/GB_%s_HairAlt.GB_%s_HairAlt"),
+        *CharacterFolder, *Prefix, *Prefix);
+    if (MetaHumanHair && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(AlternateHairPath)))
+    {
+        MetaHumanHairAlternate = LoadObject<UGroomBindingAsset>(nullptr, *AlternateHairPath);
+    }
     UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s grooms %.1f ms"),
         *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
     auto AttachSkeletalGarment = [&](TObjectPtr<USkeletalMeshComponent>& SlotComp, const TCHAR* CompName,
@@ -1973,21 +1998,21 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         MetaHumanClothTop,
         TEXT("MetaHumanOutfitTop"),
         TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Tops/Hoodie/Meshes/m_med_nrw_top_hoodie_nrm_High.m_med_nrw_top_hoodie_nrm_High"),
-        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Torso_Simplified.MI_Fabric_Torso_Simplified"),
+        nullptr,
         TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Tops/Hoodie/Meshes/m_med_nrw_top_hoodie_Skeleton_AnimBP.m_med_nrw_top_hoodie_Skeleton_AnimBP_C"),
         false);
     AttachSkeletalGarment(
         MetaHumanClothBottom,
         TEXT("MetaHumanOutfitBottom"),
         TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Bottoms/Cargopants/m_med_nrw_btm_cargopants_High.m_med_nrw_btm_cargopants_High"),
-        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Legs_Simplified.MI_Fabric_Legs_Simplified"),
+        nullptr,
         nullptr,
         true);
     AttachSkeletalGarment(
         MetaHumanShoes,
         TEXT("MetaHumanShoes"),
         TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Shoes/RunningShoes/m_med_nrw_shs_runningshoes_High.m_med_nrw_shs_runningshoes_High"),
-        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Feet_Simplified.MI_Fabric_Feet_Simplified"),
+        nullptr,
         TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Shoes/CasualSneakers/mh_casualsneakers_Skeleton_ABP.mh_casualsneakers_Skeleton_ABP_C"),
         false);
 
@@ -1998,10 +2023,29 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         Wristwatch->SetStaticMesh(WatchMesh);
     }
 
+    ApplyMetaHumanHaircut(bCroppedHair);
     UpdateMetaHumanWardrobeMaterials();
     AttachWristwatchToActiveBody();
     UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s %.1f ms"),
         *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
+}
+
+void ARiverfrontCharacter::ApplyMetaHumanHaircut(bool bCropped)
+{
+    if (!bMetaHumanActive || !MetaHumanHair)
+    {
+        return;
+    }
+    UGroomBindingAsset* Binding = bCropped ? MetaHumanHairAlternate.Get() : MetaHumanHairPrimary.Get();
+    if (!Binding || !Binding->GetGroom())
+    {
+        return;
+    }
+    MetaHumanHair->SetGroomAsset(Binding->GetGroom(), Binding, true);
+    bMetaHumanShortHair = bCropped;
+    MetaHumanHair->SetEnableSimulation(false);
+    MetaHumanHair->SetForcedLOD(0);
+    MetaHumanHair->SetCastShadow(true);
 }
 
 void ARiverfrontCharacter::UpdateMetaHumanWardrobeMaterials()
