@@ -209,7 +209,7 @@ void ARiverfrontCharacter::BeginPlay()
     if (!FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPublicAvatar")) &&
         FPackageName::DoesPackageExist(TEXT("/Game/Sabarmati/MetaHumans/Arjun/SKM_Arjun_Body")) &&
         FPackageName::DoesPackageExist(TEXT("/Game/Sabarmati/MetaHumans/Mira/SKM_Mira_Body")) &&
-        FPackageName::DoesPackageExist(TEXT("/Game/Blueprints/SandboxCharacter_CMC_ABP")) &&
+        FPackageName::DoesPackageExist(TEXT("/Game/Characters/Motion/SandboxCharacter_CMC_ABP")) &&
         FPackageName::DoesPackageExist(TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget")))
     {
         SetupMetaHumanAvatar(AvatarGender);
@@ -1794,7 +1794,7 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
     const FString Prefix = (Gender == ERiverfrontGender::Female) ? TEXT("Mira") : TEXT("Arjun");
 
     USkeletalMesh* DriverMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin.SKM_UEFN_Mannequin"));
-    UClass* MotionAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/SandboxCharacter_CMC_ABP.SandboxCharacter_CMC_ABP_C"));
+    UClass* MotionAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Characters/Motion/SandboxCharacter_CMC_ABP.SandboxCharacter_CMC_ABP_C"));
     UClass* RetargetAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget.ABP_GenericRetarget_C"));
     UObject* RetargetAsset = LoadObject<UObject>(nullptr, TEXT("/Game/MetaHumans/Common/Common/Rigs/RTG_UEFN_to_Metahuman_nrw.RTG_UEFN_to_Metahuman_nrw"));
     UClass* FaceAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/MetaHumans/Common/Face/Face_AnimBP.Face_AnimBP_C"));
@@ -1880,6 +1880,8 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         MetaHumanFace->SetAnimInstanceClass(FaceAnimClass);
     }
 
+    UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s body+face %.1f ms"),
+        *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
     for (UGroomComponent* OldGroom : MetaHumanGrooms)
     {
         if (OldGroom)
@@ -1925,6 +1927,8 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         }
     }
 
+    UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s grooms %.1f ms"),
+        *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
     auto AttachSkeletalGarment = [&](TObjectPtr<USkeletalMeshComponent>& SlotComp, const TCHAR* CompName,
         const TCHAR* MeshPath, const TCHAR* MatPath, const TCHAR* AnimClassPath, bool bUseLeaderPose)
     {
@@ -1987,6 +1991,8 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
         TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Shoes/CasualSneakers/mh_casualsneakers_Skeleton_ABP.mh_casualsneakers_Skeleton_ABP_C"),
         false);
 
+    UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s garments %.1f ms"),
+        *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
     if (UStaticMesh* WatchMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sabarmati/Riverfront/People/Wardrobe/SM_RiverWristwatch/StaticMeshes/SM_RiverWristwatch.SM_RiverWristwatch")))
     {
         Wristwatch->SetStaticMesh(WatchMesh);
