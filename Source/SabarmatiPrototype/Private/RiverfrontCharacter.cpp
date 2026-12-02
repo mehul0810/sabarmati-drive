@@ -956,6 +956,15 @@ void ARiverfrontCharacter::DyeWatch(UStaticMeshComponent& Watch,FName Item)
 
 bool ARiverfrontCharacter::GetWardrobeShirtColor(FLinearColor& Out) const
 {
+    // MetaHuman garments keep their synthesized fabric look; the catalogue tint is the
+    // visible shirt colour the wardrobe and mirror systems reason about.
+    if (bMetaHumanActive)
+    {
+        const auto* Item = RiverfrontLife::FindItem(WardrobeOutfit);
+        if (!Item) return false;
+        Out = Item->Tint;
+        return true;
+    }
     int32 Slot=GetMesh()->GetMaterialIndex(TEXT("western_top"));
     if (Slot==INDEX_NONE) Slot=GetMesh()->GetMaterialIndex(TEXT("top_teal_woven"));
     auto* MID = Slot != INDEX_NONE ? Cast<UMaterialInstanceDynamic>(GetMesh()->GetMaterial(Slot)) : nullptr;
@@ -1778,6 +1787,7 @@ void ARiverfrontCharacter::WriteSandboxMotionProperties(const UScriptStruct* Str
 
 void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
 {
+    const double AvatarLoadStart = FPlatformTime::Seconds();
     const FString CharacterFolder = (Gender == ERiverfrontGender::Female)
         ? TEXT("/Game/Sabarmati/MetaHumans/Mira")
         : TEXT("/Game/Sabarmati/MetaHumans/Arjun");
@@ -1896,9 +1906,20 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
                 GroomComp->RegisterComponent();
                 GroomComp->SetGroomAsset(Groom, Binding, true);
                 GroomComp->SetEnableSimulation(false);
-                // LOD 2 switches Hair/Brow/Eyelash/Beard grooms to lightweight Cards geometry
-                GroomComp->SetForcedLOD(2);
-                GroomComp->SetCastShadow(false);
+                // Hair keeps its strand geometry indoors and on the riverfront walk; brows,
+                // lashes and facial hair fall back to their card LODs, which read the same
+                // at head distance and cost far fewer strands.
+                const bool bStrandHair = FString(Slot) == TEXT("Hair");
+                if (bStrandHair)
+                {
+                    GroomComp->SetForcedLOD(0);
+                    GroomComp->SetCastShadow(true);
+                }
+                else
+                {
+                    GroomComp->SetForcedLOD(2);
+                    GroomComp->SetCastShadow(false);
+                }
                 MetaHumanGrooms.Add(GroomComp);
             }
         }
@@ -1973,6 +1994,8 @@ void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
 
     UpdateMetaHumanWardrobeMaterials();
     AttachWristwatchToActiveBody();
+    UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: MetaHuman %s %.1f ms"),
+        *Prefix, (FPlatformTime::Seconds() - AvatarLoadStart) * 1000.0);
 }
 
 void ARiverfrontCharacter::UpdateMetaHumanWardrobeMaterials()

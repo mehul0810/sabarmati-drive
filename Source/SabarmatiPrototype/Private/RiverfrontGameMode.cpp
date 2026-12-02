@@ -1,6 +1,7 @@
 #include "RiverfrontGameMode.h"
 #include "DistrictLoadProgress.h"
 
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -41,7 +42,11 @@ void ARiverfrontGameMode::InitGame(const FString& MapName, const FString& Option
             UClass* Avatar = ChosenAvatar.Get();
             if (!Avatar && FPackageName::DoesPackageExist(ChosenAvatar.ToSoftObjectPath().GetLongPackageName()))
             {
-                Avatar = ChosenAvatar.LoadSynchronous();
+                // Defer the pawn and its motion-matching dependencies until the district build
+                // is running, so the loading screen is not held open by an actor that spawns
+                // only after the player finishes character creation.
+                PendingAvatarClass = ChosenAvatar;
+                AvatarLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(ChosenAvatar.ToSoftObjectPath());
             }
             if (Avatar && Avatar->IsChildOf(ARiverfrontCharacter::StaticClass()) &&
                 !Avatar->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
@@ -49,7 +54,7 @@ void ARiverfrontGameMode::InitGame(const FString& MapName, const FString& Option
                 DefaultPawnClass = Avatar;
                 UE_LOG(LogTemp, Display, TEXT("Sabarmati player class: %s"), *Avatar->GetPathName());
             }
-            else if (!PlayerAvatarClass.IsNull())
+            else if (!PlayerAvatarClass.IsNull() && Avatar)
             {
                 UE_LOG(LogTemp, Warning, TEXT("Sabarmati player class %s is unavailable or incompatible; using %s."),
                     *PlayerAvatarClass.ToString(), *GetNameSafe(DefaultPawnClass.Get()));
@@ -69,8 +74,43 @@ void ARiverfrontGameMode::InitGame(const FString& MapName, const FString& Option
     bCityRequested |= bGrandCityRequested;
 }
 
+void ARiverfrontGameMode::ApplyPendingAvatar()
+{
+    if (PendingAvatarClass.IsNull())
+    {
+        return;
+    }
+    UClass* Avatar = PendingAvatarClass.Get();
+    if (Avatar && Avatar->IsChildOf(ARiverfrontCharacter::StaticClass()) &&
+        !Avatar->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+    {
+        DefaultPawnClass = Avatar;
+        UE_LOG(LogTemp, Display, TEXT("Sabarmati player class: %s"), *Avatar->GetPathName());
+    }
+    PendingAvatarClass.Reset();
+}
+
+APawn* ARiverfrontGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
+{
+    if (AvatarLoadHandle.IsValid())
+    {
+        AvatarLoadHandle->WaitUntilComplete();
+    }
+    ApplyPendingAvatar();
+    return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
+}
+
 void ARiverfrontGameMode::BeginPlay()
 {
+    const double StartupStart = FPlatformTime::Seconds();
+    double StartupLast = StartupStart;
+    auto MarkStartup = [&](const TCHAR* Phase)
+    {
+        const double Now = FPlatformTime::Seconds();
+        UE_LOG(LogTemp, Display, TEXT("Sabarmati startup: %s %.1f ms (total %.1f ms)"),
+            Phase, (Now - StartupLast) * 1000.0, (Now - StartupStart) * 1000.0);
+        StartupLast = Now;
+    };
     FVector CarSpawn = ARiverfrontWorld::CarPosition;
     double CarYaw = 0.0;
     ARiverfrontWorld* River = GetWorld()->SpawnActor<ARiverfrontWorld>();
@@ -108,6 +148,7 @@ void ARiverfrontGameMode::BeginPlay()
         }
     }
 
+    MarkStartup(TEXT("district"));
     DistrictLoadProgress::Reached(4);
     const FRotator CarFacing(0.0, CarYaw, 0.0);
     Car = GetWorld()->SpawnActor<ARiverfrontCar>(CarSpawn, CarFacing);
@@ -127,10 +168,17 @@ void ARiverfrontGameMode::BeginPlay()
             }
         }
     }
+    MarkStartup(TEXT("vehicles"));
     DistrictLoadProgress::Reached(5);
     Traffic=GetWorld()->SpawnActor<ARiverfrontTraffic>();
     if (Traffic) Traffic->Start(bCityBuilt, bCityBuilt ? WalkSpawn : FRiverfrontFirstMorningWorld::StreetPoint());
+    MarkStartup(TEXT("traffic"));
+    if (AvatarLoadHandle.IsValid() && AvatarLoadHandle->HasLoadCompleted())
+    {
+        ApplyPendingAvatar();
+    }
     Super::BeginPlay();
+    MarkStartup(TEXT("begin-play"));
     DistrictLoadProgress::Reached(6);
 }
 

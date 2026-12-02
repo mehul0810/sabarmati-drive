@@ -146,16 +146,47 @@ def build_character(name, preset_path, slots, skin_tint, iris_brightness):
         if cname == "Body":
             if unified_body_skel and hasattr(unreal.SabarmatiMetaHumanTools, "assign_skeletal_mesh_skeleton"):
                 unreal.SabarmatiMetaHumanTools.assign_skeletal_mesh_skeleton(saved_sm, unified_body_skel)
-            mi_body = create_mic(
-                f"MI_{name}_Body",
-                mat_folder,
-                "/Game/MetaHumans/Kellan/Body/Materials/MI_BodySynthesized_Simplified.MI_BodySynthesized_Simplified",
-                textures={"BaseColor": body_bc, "Normal": body_n, "Specular": body_s},
-                vectors={"BaseColor_ColorCorrect": skin_tint},
-            )
+            # The preview body material points at the shared MetaHuman skin library, not at
+            # Kellan's darker body maps. Use that light neutral skin as the substrate so the
+            # tint below produces a believable South Asian complexion instead of charcoal.
+            body_textures = {
+                "BaseColor": unreal.load_asset(
+                    "/MetaHumanCharacter/Optional/BodyTextures/T_Skin_V2_Body_BC.T_Skin_V2_Body_BC"),
+                "Normal": unreal.load_asset(
+                    "/MetaHumanCharacter/Optional/BodyTextures/SurfaceDetail/T_Chr0018_Body_N.T_Chr0018_Body_N"),
+                "Specular": body_s,
+            }
+            body_textures = {k: v for k, v in body_textures.items() if v}
+            summary["body_params"] = sorted(body_textures)
+            # The preview actor's body material already carries the preset's complexion,
+            # subsurface profile, freckles and makeup routing. Duplicate that material
+            # instead of rebuilding a simplified one, so the shipped resident reads like the
+            # MetaHuman the artist approved rather than a grey, under-shaded approximation.
             skeletal_mats = list(saved_sm.materials)
-            if len(skeletal_mats) > 0 and mi_body:
-                skeletal_mats[0].material_interface = mi_body
+            saved_body_mats = []
+            for idx, mat in enumerate(comp.get_materials()):
+                if not mat or idx >= len(skeletal_mats):
+                    continue
+                mat_name = f"MI_{name}_Body_{idx}"
+                mat_path = f"{mat_folder}/{mat_name}"
+                if eal.does_asset_exist(mat_path):
+                    eal.delete_asset(mat_path)
+                dup = asset_tools.duplicate_asset(mat_name, mat_folder, mat)
+                if dup:
+                    eal.save_loaded_asset(dup, False)
+                    skeletal_mats[idx].material_interface = dup
+                    saved_body_mats.append(dup.get_path_name())
+            if not saved_body_mats:
+                mi_body = create_mic(
+                    f"MI_{name}_Body",
+                    mat_folder,
+                    "/Game/MetaHumans/Kellan/Body/Materials/MI_BodySynthesized_Simplified.MI_BodySynthesized_Simplified",
+                    textures=body_textures,
+                    vectors={"BaseColor_ColorCorrect": skin_tint},
+                )
+                if len(skeletal_mats) > 0 and mi_body:
+                    skeletal_mats[0].material_interface = mi_body
+            summary["body_materials"] = saved_body_mats
             saved_sm.materials = skeletal_mats
 
         elif cname == "Face":
@@ -262,7 +293,7 @@ def main():
             "Eyebrows": "/MetaHumanCharacter/Optional/Grooms/Bindings/Eyebrows/WI_Eyebrows_M_Natural.WI_Eyebrows_M_Natural",
             "Eyelashes": "/MetaHumanCharacter/Optional/Grooms/Bindings/Eyelashes/WI_Eyelashes_L_Curl.WI_Eyelashes_L_Curl",
         },
-        unreal.LinearColor(0.58, 0.44, 0.36, 1.0),
+        unreal.LinearColor(0.82, 0.64, 0.52, 1.0),
         0.22,
     )
     report["Arjun"] = build_character(
@@ -273,7 +304,7 @@ def main():
             "Eyebrows": "/MetaHumanCharacter/Optional/Grooms/Bindings/Eyebrows/WI_Eyebrows_M_Full.WI_Eyebrows_M_Full",
             "Beard": "/MetaHumanCharacter/Optional/Grooms/Bindings/Beards/WI_Beard_S_Stubble.WI_Beard_S_Stubble",
         },
-        unreal.LinearColor(0.72, 0.59, 0.50, 1.0),
+        unreal.LinearColor(0.66, 0.50, 0.40, 1.0),
         0.24,
     )
 
