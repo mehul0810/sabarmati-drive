@@ -129,6 +129,52 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
     Person->StopWalk();
     bPartnerFollowing = false;
     bPartnerTeaPlanned = false;
+    if (Scene==EHomeScene::Meal || Scene==EHomeScene::Film)
+    {
+        if (Walker->bIsCrouched || Person->bIsCrouched || !Walker->SupportsClothingChange() || !Person->SupportsClothingChange())
+        {
+            Notice(TEXT("Stand together beside the seats."));
+            return false;
+        }
+        SceneWalker=Walker; ScenePartner=Person; HomeScene=Scene;
+        FurnitureSeat[0]=First; FurnitureSeat[1]=Second;
+        FurnitureYaw[0]=FirstYaw; FurnitureYaw[1]=SecondYaw;
+        // On the couch take the nearer unoccupied cushion to avoid crossing the partner.
+        if (Scene==EHomeScene::Film && Walker->GetActorLocation().Y>Person->GetActorLocation().Y)
+            Swap(FurnitureSeat[0],FurnitureSeat[1]);
+        for (int32 I=0; I<2; ++I)
+        {
+            auto& Route=FurnitureApproach[I]; Route.Reset(); FurnitureLeg[I]=0;
+            const FVector Local=(I ? Person->GetActorLocation() : Walker->GetActorLocation())-At(0,0,95);
+            if (Scene==EHomeScene::Meal)
+            {
+                if (Local.X>60. && Local.Y>274.)
+                {
+                    Route.Add(At(Local.X,510,95)); Route.Add(At(-88,510,95));
+                }
+                if (I) Route.Add(At(-88,114,95));
+                else Route.Add(At(-76,265,95));
+                Route.Add(I ? At(140,114,95) : At(-16,259,95));
+            }
+            else
+            {
+                if (Local.X<178. || Local.Y<282.)
+                {
+                    if (Local.X>50. && Local.Y<248.) Route.Add(At(-86,112,95));
+                    if (Local.X<175.) Route.Add(At(-86,518,95));
+                    Route.Add(At(200,515,95));
+                }
+                Route.Add(FVector(At(200,0,95).X,FurnitureSeat[I].Y,At(0,0,95).Z));
+            }
+        }
+        FurniturePose[0]=FurniturePose[1]=0.f;
+        bWardrobeAfterFilm=false; bPartnerLeftFilm=false;
+        RestPhase=ERestPhase::Approach;
+        FurnitureStart=GetWorld()->GetTimeSeconds();
+        SetIgnoreMoveInput(true);
+        Notice(TEXT("Take a seat · Esc to leave"));
+        return true;
+    }
     if (!Walker->SitInPlace(First, FirstYaw) || !Person->SitInPlace(Second, SecondYaw))
     {
         Walker->LeaveSeatedPose();
@@ -156,6 +202,116 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
     return true;
 }
 
+bool ARiverfrontPlayerController::UsingFurniture() const
+{
+    return HomeScene==EHomeScene::Meal || HomeScene==EHomeScene::Film;
+}
+
+void ARiverfrontPlayerController::RiseFromFurniture()
+{
+    if (!UsingFurniture() || RestPhase==ERestPhase::Rise) return;
+    GetWorldTimerManager().ClearTimer(HomeSceneTimer);
+    RequestedFilm=INDEX_NONE;
+    RestPhase=ERestPhase::Rise;
+    for (ARiverfrontCharacter* Resident : {SceneWalker.Get(),static_cast<ARiverfrontCharacter*>(ScenePartner.Get())})
+        if (Resident) Resident->GetCharacterMovement()->StopMovementImmediately();
+    if (GetPawn() && HomeSceneCamera.IsValid()) SetViewTargetWithBlend(GetPawn(),.45f);
+}
+
+void ARiverfrontPlayerController::UpdateFurniture(float Dt)
+{
+    ARiverfrontCharacter* Residents[]={SceneWalker.Get(),ScenePartner.Get()};
+    if (!Residents[0] || !Residents[1] || GetPawn()!=Residents[0])
+    {
+        if (HomeScene==EHomeScene::Film) CloseHomeFilmSource(true);
+        EndHomeScene(); return;
+    }
+    if (RestPhase==ERestPhase::Approach)
+    {
+        bool Ready=true;
+        for (int32 I=0; I<2; ++I)
+        {
+            auto* Person=Residents[I];
+            auto& Route=FurnitureApproach[I];
+            int32& Leg=FurnitureLeg[I];
+            if (Route.IsValidIndex(Leg))
+            {
+                const FVector Gap=Route[Leg]-Person->GetActorLocation();
+                const double Radius=Leg+1==Route.Num() ? 4. : 14.;
+                if (Gap.SizeSquared2D()>FMath::Square(Radius))
+                {
+                    Person->AddMovementInput(Gap.GetSafeNormal2D(),FMath::Clamp(float(Gap.Size2D()/65.),.13f,.72f),true);
+                    Ready=false; continue;
+                }
+                ++Leg;
+                Ready=false;
+            }
+            Person->GetCharacterMovement()->StopMovementImmediately();
+            const FRotator Yaw(0,FurnitureYaw[I],0);
+            Person->SetActorRotation(FMath::RInterpConstantTo(Person->GetActorRotation(),Yaw,Dt,215.f));
+            if (!Person->GetActorRotation().Equals(Yaw,3.f)) Ready=false;
+        }
+        if (!Ready)
+        {
+            if (GetWorld()->GetTimeSeconds()-FurnitureStart>18.)
+            {
+                UE_LOG(LogTemp,Display,TEXT("Furniture approach blocked: legs %d,%d positions %s / %s"),FurnitureLeg[0],FurnitureLeg[1],
+                    *Residents[0]->GetActorLocation().ToCompactString(),*Residents[1]->GetActorLocation().ToCompactString());
+                RiseFromFurniture(); Notice(TEXT("Make room beside both seats."));
+            }
+            return;
+        }
+        for (int32 I=0; I<2; ++I)
+            if (!Residents[I]->BeginBedRest(FurnitureSeat[I],FurnitureYaw[I])) { RiseFromFurniture(); return; }
+        RestPhase=ERestPhase::Sit;
+    }
+    for (int32 I=0; I<2; ++I)
+    {
+        const bool GettingUp=RestPhase==ERestPhase::Rise || (I && HomeScene==EHomeScene::Film && bPartnerLeftFilm);
+        const float Next=FMath::FInterpConstantTo(FurniturePose[I],GettingUp ? 0.f : 1.f,Dt,I ? .72f : .84f);
+        if (Next!=FurniturePose[I])
+        {
+            FurniturePose[I]=Next;
+            Residents[I]->SampleBedRest(FMath::SmoothStep(0.f,1.f,Next),0.f);
+            if (GettingUp && Next==0.f) Residents[I]->LeaveSeatedPose();
+        }
+    }
+    if (RestPhase==ERestPhase::Rise && FurniturePose[0]==0.f && FurniturePose[1]==0.f)
+    {
+        EndHomeScene();
+        if (bWardrobeAfterFilm)
+        {
+            bWardrobeAfterFilm=false;
+            if (auto* Person=Partner.Get()) if (auto* Walker=HomeWalker())
+            {
+                Person->StartWalk(*Walker); bPartnerFollowing=true;
+                Notice(FString(Person->PartnerName())+TEXT(" · Let’s get ready at the wardrobe."));
+            }
+        }
+    }
+    else if (RestPhase==ERestPhase::Sit && FurniturePose[0]==1.f && FurniturePose[1]==1.f)
+    {
+        RestPhase=ERestPhase::Seated;
+        if (HomeScene==EHomeScene::Film)
+        {
+            const auto At=FRiverfrontFirstMorningWorld::HomePoint;
+            const FVector Eye=At(152,511,159);
+            if (auto* Camera=GetWorld()->SpawnActor<ACameraActor>(Eye,(At(217,348,97)-Eye).Rotation()))
+            {
+                HomeSceneCamera=Camera; Camera->GetCameraComponent()->SetFieldOfView(74.f);
+                SetViewTargetWithBlend(Camera,.5f);
+            }
+            OpenHomeFilmSource(RequestedFilm);
+            RequestedFilm=INDEX_NONE;
+        }
+        else
+        {
+            Notice(FString(ScenePartner->PartnerName())+TEXT(" · Let’s eat while it’s warm."));
+            GetWorldTimerManager().SetTimer(HomeSceneTimer,this,&ThisClass::FinishHomeVisit,7.f,false);
+        }
+    }
+}
+
 void ARiverfrontPlayerController::EndHomeScene()
 {
     if (HomeScene == EHomeScene::None) return;
@@ -175,7 +331,7 @@ void ARiverfrontPlayerController::EndHomeScene()
         SharedTune->Stop();
         SharedTune.Reset();
     }
-    const bool bLookWasLocked=HomeScene != EHomeScene::BedRest && HomeScene != EHomeScene::Romance && HomeScene != EHomeScene::PorchDance;
+    const bool bLookWasLocked=!UsingFurniture() && HomeScene != EHomeScene::BedRest && HomeScene != EHomeScene::Romance && HomeScene != EHomeScene::PorchDance;
     HomeScene = EHomeScene::None;
     GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (auto* Walker = SceneWalker.Get()) Walker->LeaveSeatedPose();
@@ -195,7 +351,8 @@ void ARiverfrontPlayerController::EndHomeScene()
 void ARiverfrontPlayerController::FinishHomeVisit()
 {
     const auto Scene = HomeScene;
-    EndHomeScene();
+    if (UsingFurniture()) RiseFromFurniture();
+    else EndHomeScene();
     if (Scene == EHomeScene::Meal) RecordPartnerActivity(TEXT("Shared a meal at Flat 2B"));
     if (Scene == EHomeScene::Balcony) RecordPartnerActivity(TEXT("Spent time together on the balcony"));
 }

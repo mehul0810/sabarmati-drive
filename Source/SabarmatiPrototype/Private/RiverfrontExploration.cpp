@@ -51,7 +51,8 @@ void ARiverfrontPlayerController::LoadSites()
         if (Where->Type==EJson::String)
         {
             const FString Anchor=Where->AsString();
-            if (Anchor==TEXT("tea")) Point=District->GetTeaCounter();
+            if (Anchor==TEXT("shuttle")) Point=District->IsGrandCity() ? GrandCityLayout::HomeShuttle() : FRiverfrontFirstMorningWorld::MarketShuttle();
+            else if (Anchor==TEXT("tea")) Point=District->GetTeaCounter();
             else if (Anchor==TEXT("press")) Point=District->GetPressCounter();
             else if (Anchor==TEXT("wardrobe")) Point=FRiverfrontFirstMorningWorld::WardrobePoint();
             else if (Anchor==TEXT("fitting-room")) Point=FRiverfrontFirstMorningWorld::FittingRoomPoint();
@@ -67,7 +68,7 @@ void ARiverfrontPlayerController::LoadSites()
         if (!SabarmatiDistrict::Contains(Point,bCitySites)) continue;
         const auto Kind=Type==TEXT("Tea")?ERiverSiteKind::Tea:Type==TEXT("Print")?ERiverSiteKind::Print:
             Type==TEXT("Service")?ERiverSiteKind::Service:Type==TEXT("Wardrobe")?ERiverSiteKind::Wardrobe:
-            Type==TEXT("FittingRoom")?ERiverSiteKind::FittingRoom:
+            Type==TEXT("Shuttle")?ERiverSiteKind::Shuttle:Type==TEXT("FittingRoom")?ERiverSiteKind::FittingRoom:
             Type==TEXT("ClothesShop")?ERiverSiteKind::ClothesShop:ERiverSiteKind::Visit;
         double Heading=0.;
         TOptional<double> Travel;
@@ -296,6 +297,7 @@ FString ARiverfrontPlayerController::PlacePrompt() const
 void ARiverfrontPlayerController::Interact()
 {
     if (HomeScene >= EHomeScene::PillowFight) { BedInteract(); return; }
+    if (UsingFurniture() && (HomeScene==EHomeScene::Meal || RestPhase!=ERestPhase::Seated)) { RiseFromFurniture(); return; }
     if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
     if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
     UseInteraction(ConfirmInteraction(),false);
@@ -347,6 +349,14 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
     }
     if (Target.Kind!=EInteraction::Place || !Sites.IsValidIndex(Target.Site)) return;
     const FRiverSite& Site=Sites[Target.Site];
+    if (Site.Kind==ERiverSiteKind::Shuttle)
+    {
+        if (bTravelling || !Cast<ARiverfrontCharacter>(GetPawn()) || !bLifeActive || !HasLocalProfile()) return;
+        SaveLifeCheckpoint();
+        SaveLookPreference();
+        LoadFreeRoamMap(bCitySites ? TEXT("SabarmatiRiverfront?CityShuttle") : TEXT("GrandCity?CityShuttle"));
+        return;
+    }
     if (Site.Kind==ERiverSiteKind::Wardrobe) { OpenLifeMenu(ERiverfrontLifeMenu::Wardrobe); return; }
     if (Site.Kind==ERiverSiteKind::FittingRoom) { OpenLifeMenu(ERiverfrontLifeMenu::FittingRoom); return; }
     if (Site.Kind==ERiverSiteKind::ClothesShop) { OpenLifeMenu(ERiverfrontLifeMenu::Shop); return; }
@@ -385,10 +395,14 @@ FVector ARiverfrontPlayerController::NextWaypoint() const
     if (Checkpoints.IsValidIndex(NextCheckpoint)) return Checkpoints[NextCheckpoint];
     const auto* Site=Destination(); if (!Site || !GetPawn()) return FVector::ZeroVector;
     const FVector Here=GetPawn()->GetActorLocation(), End=Site->Point;
-    if (bCitySites) return End;
     const auto* Walker=Cast<ARiverfrontCharacter>(GetPawn());
     if (Walker && Walker->GetCharacterMovement()->IsSwimming()) return End;
     const bool Driving=Cast<ARiverfrontCar>(GetPawn())!=nullptr;
+    if (bCitySites)
+    {
+        const auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+        return Mode && Mode->IsGrandCity() ? RiverfrontNavigation::CanalWaypoint(Here,End,Driving) : End;
+    }
     const double Height=Walker?Walker->GetCapsuleComponent()->GetScaledCapsuleHalfHeight():68.;
     return RiverfrontNavigation::Waypoint(Here,End,Driving,Height);
 }
@@ -422,6 +436,7 @@ void ARiverfrontPlayerController::PlayerTick(float DeltaSeconds)
 {
     Super::PlayerTick(DeltaSeconds);
     if (!IsShowingMenu() && HomeScene >= EHomeScene::PillowFight) UpdateBedActivity();
+    if (!IsShowingMenu() && UsingFurniture()) UpdateFurniture(DeltaSeconds);
     if (!IsShowingMenu()) UpdatePartnerActivity();
     if (IsShowingMenu() || !Checkpoints.IsValidIndex(NextCheckpoint)) return;
     const auto* Car=Cast<ARiverfrontCar>(GetPawn());

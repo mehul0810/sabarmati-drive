@@ -655,6 +655,7 @@ bool ARiverfrontWorld::BuildCity(FVector& OutWalkStart, FVector& OutCarStart, do
                 Tube->RegisterComponent();
             }
         };
+        AccentSign(HomeShuttle()+FVector(0,206,95),TEXT("KESAR SHUTTLE"),FLinearColor(.12,.71,.49));
         AccentSign(FVector(MarketX+820,MarketStreet+1630,198),TEXT("CANAL MARKET"),FLinearColor(1.,.12,.27));
         AccentSign(FVector(ParkX+475,MarketStreet+1680,190),TEXT("JUNIPER PARK"),FLinearColor(.13,.8,.53));
         AccentSign(FVector(QuayX,MarketStreet+1340,198),TEXT("EAST QUAY"),FLinearColor(.10,.58,1.));
@@ -913,10 +914,19 @@ void ARiverfrontWorld::UpdateCityTiles(const FVector& Focus, bool Immediate)
                         const FRotator Slope=(End-Start).Rotation();
                         const double Span=(End-Start).Size()+1.;
                         AppendBox(Batch[Road],Centre+FVector(0,0,-12),FVector(Span,Width,24),Slope);
-                        AppendBox(Batch[BridgeDetail],Centre+FVector(0,0,-47),FVector(Span,Width+32,46),Slope);
-                        for (const double Edge:{-1.,1.})
-                            AppendBox(Batch[BridgeDetail],Centre+Side*(Edge*(Width*.5+6.))+FVector(0,0,38),
+                        const double WalkWidth = State->bGrandCity ? GrandCityLayout::BridgeWalkWidth : 0.;
+                        AppendBox(Batch[BridgeDetail],Centre+FVector(0,0,-47),FVector(Span,Width+2.*WalkWidth+32.,46),Slope);
+                        for (const double Edge : {-1.,1.})
+                        {
+                            if (State->bGrandCity)
+                            {
+                                // The walk continues the street pavement's 10 cm rise across both abutments.
+                                const FVector Walk = Centre + Side*(Edge*(Width+WalkWidth)*.5);
+                                AppendBox(Batch[Sidewalk],Walk+FVector(0,0,-7),FVector(Span,WalkWidth,34),Slope);
+                            }
+                            AppendBox(Batch[BridgeDetail],Centre+Side*(Edge*(Width*.5+WalkWidth+6.))+FVector(0,0,38),
                                 FVector(Span,15.,76.),Slope);
+                        }
                     }
                 }
                 if (Item.Major && !Item.Bridge && (Tile->HasStreetPlots || FVector::DistSquared2D(Middle, State->Walk) < FMath::Square(53000.)))

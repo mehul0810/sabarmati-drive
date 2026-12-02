@@ -21,7 +21,7 @@ class ARiverfrontWorld;
 class ARiverfrontPedestrian;
 class ARiverfrontPartner;
 
-enum class ERiverSiteKind : uint8 { Visit, Tea, Print, Service, Wardrobe, ClothesShop, FittingRoom };
+enum class ERiverSiteKind : uint8 { Visit, Tea, Print, Service, Wardrobe, ClothesShop, FittingRoom, Shuttle };
 struct FRiverSite
 {
     FName Id;
@@ -146,6 +146,19 @@ private:
     bool StartHomeScene(EHomeScene Scene);
     void EndHomeScene();
     void FinishHomeVisit();
+    bool UsingFurniture() const;
+    void UpdateFurniture(float Seconds);
+    void RiseFromFurniture();
+    void OpenHomeFilmSource(int32 Film);
+    void CloseHomeFilmSource(bool KeepBookmark);
+    int32 RequestedFilm=INDEX_NONE;
+    bool bWardrobeAfterFilm=false;
+    float FurniturePose[2]={0.f,0.f};
+    FVector FurnitureSeat[2];
+    double FurnitureYaw[2]={0.,0.};
+    double FurnitureStart=0.;
+    TArray<FVector> FurnitureApproach[2];
+    int32 FurnitureLeg[2]={0,0};
     void OpenBedMenu();
     void ChooseBedScene(EHomeScene Scene);
     void StartBedSleep();

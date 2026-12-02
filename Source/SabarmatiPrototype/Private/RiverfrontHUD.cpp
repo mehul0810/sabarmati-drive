@@ -283,14 +283,14 @@ void StreetMap(FInstruments& Draw,const APawn& Pawn,const ARiverfrontPlayerContr
         Draw.Fill(Tip,Centre-Nose*(Size*.63)+Side*(Size*.69),Tail,Color);
         Draw.Fill(Tip,Tail,Centre-Nose*(Size*.63)-Side*(Size*.69),Color);
     }
-    if (City)
+    if (City && !District.IsGrandCity())
     {
         if (!bVisibleRoad) Draw.Label(TEXT("No mapped streets"),Centre+FVector2D(0,23),11,TEXT("Medium"),Ivory,true);
         HomeLabel(Draw,Centre+FVector2D(0,-Radius-30),TEXT("Flat 2B · Pause to return"),true);
     }
     else
     {
-        const FVector Entry = FRiverfrontFirstMorningWorld::StreetPoint();
+        const FVector Entry = City ? GrandCityLayout::HomeShuttle() : FRiverfrontFirstMorningWorld::StreetPoint();
         const FVector2D Offset = Project(Entry);
         // Leave space for the player chevron while standing at the entrance.
         const FVector2D Marker = Centre + (Offset.SizeSquared()<196. ? FVector2D(13,9)
@@ -299,7 +299,7 @@ void StreetMap(FInstruments& Draw,const APawn& Pawn,const ARiverfrontPlayerContr
         House(Draw,Marker,Home);
         const int32 Metres = FMath::RoundToInt(FVector::Dist2D(Here,Entry)/100.);
         HomeLabel(Draw,Centre+FVector2D(0,-Radius-30),
-            Metres<15 ? TEXT("Flat 2B") : FString::Printf(TEXT("Flat 2B  ·  %d m"),Metres),false);
+            Metres<15 ? (City ? TEXT("Home shuttle") : TEXT("Flat 2B")) : FString::Printf(TEXT("%s  ·  %d m"),City ? TEXT("Home shuttle") : TEXT("Flat 2B"),Metres),false);
     }
     Draw.Label(TEXT("N"),Centre+FVector2D(0,-Radius-11),12,TEXT("Bold"),Ivory,true);
     Draw.Label(District.IsGrandCity() ? TEXT("Grand City") : City ? TEXT("Ahmedabad") : TEXT("Home Riverfront"),

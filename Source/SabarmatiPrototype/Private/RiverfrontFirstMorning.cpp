@@ -1,5 +1,6 @@
 #include "RiverfrontPlayerController.h"
 #include "SabarmatiDistrict.h"
+#include "GrandCityLayout.h"
 #include "RiverfrontCar.h"
 #include "RiverfrontPedestrian.h"
 #include "RiverfrontCharacter.h"
@@ -83,7 +84,8 @@ void ARiverfrontPlayerController::BeginLifeSession()
     bParcelInHand = Profile->bPrintDeliveryActive;
     bParcelDelivered = Profile->CompletedPrintDeliveries > 0;
     Walker->ApplyProfileAppearance(*Profile);
-    const bool bReturning = !bReturnHome && Profile->bHasLifeCheckpoint && Profile->CheckpointDistrict == District;
+    const bool bShuttle = GetWorld()->URL.HasOption(TEXT("CityShuttle"));
+    const bool bReturning = !bShuttle && !bReturnHome && Profile->bHasLifeCheckpoint && Profile->CheckpointDistrict == District;
     bool bPlaced = false;
     if (bReturning)
     {
@@ -91,6 +93,12 @@ void ARiverfrontPlayerController::BeginLifeSession()
         if (SabarmatiDistrict::Contains(Profile->CheckpointLocation,bCity) &&
             (!bCity || (World && World->PrepareCityTravel(Profile->CheckpointLocation))))
             bPlaced = Walker->TeleportTo(Profile->CheckpointLocation, FRotator(0, Profile->CheckpointYaw, 0));
+    }
+    if (bShuttle)
+    {
+        const FVector Landing=bCity ? GrandCityLayout::HomeShuttle() : FRiverfrontFirstMorningWorld::MarketShuttle();
+        bPlaced=Walker->TeleportTo(Landing,FRotator(0,bCity ? 180. : 0.,0));
+        Notice(bCity ? TEXT("Canal Market · Kesar shuttle") : TEXT("Kesar Apartments · Home"));
     }
     if (!bPlaced && !bCity)
         bPlaced = Walker->TeleportTo(FRiverfrontFirstMorningWorld::HomeStart(), FRotator(0, FRiverfrontFirstMorningWorld::HomeYaw(), 0));

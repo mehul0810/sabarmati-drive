@@ -645,7 +645,7 @@ void ARiverfrontPlayerController::BeginPlay()
 
 void ARiverfrontPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
-    if (HomeScene == EHomeScene::Film) StopHomeFilm(true);
+    if (HomeScene == EHomeScene::Film) { CloseHomeFilmSource(true); EndHomeScene(); }
     else if (HomeScene != EHomeScene::None) EndHomeScene();
     if (bLifeActive && !bTravelling) SaveLifeCheckpoint();
     GetWorldTimerManager().ClearTimer(WakeupTimer);
@@ -790,7 +790,15 @@ void ARiverfrontPlayerController::ShowTitle()
         ResumeDrive(); RunRiverReview(); return;
     }
 #endif
-    if ((GetWorld()->URL.HasOption(TEXT("SabarmatiRestore")) || GetWorld()->URL.HasOption(TEXT("SabarmatiReturnHome"))) && HasLocalProfile())
+#if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(),TEXT("GrandCityShuttleReview")) && ProfileSlot.StartsWith(TEXT("SabarmatiQA-")))
+    {
+        if (!HasLocalProfile() && !CreateLocalProfile(TEXT("Shuttle playtest")).IsEmpty())
+        { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+        ResumeDrive(); RunGrandCityReview(); return;
+    }
+#endif
+    if ((GetWorld()->URL.HasOption(TEXT("SabarmatiRestore")) || GetWorld()->URL.HasOption(TEXT("SabarmatiReturnHome")) || GetWorld()->URL.HasOption(TEXT("CityShuttle"))) && HasLocalProfile())
     {
         ResumeDrive();
         return;
@@ -1314,6 +1322,7 @@ void ARiverfrontPlayerController::TogglePauseMenu()
 {
     if (HomeScene==EHomeScene::PorchDance) { StopPorchDance(); return; }
     if (HomeScene == EHomeScene::BedRest || HomeScene==EHomeScene::Romance) { RiseFromBed(); return; }
+    if (UsingFurniture() && (HomeScene==EHomeScene::Meal || RestPhase!=ERestPhase::Seated)) { RiseFromFurniture(); return; }
     if (HomeScene == EHomeScene::Film) { OpenFilmMenu(); return; }
     if (HomeScene != EHomeScene::None) { EndHomeScene(); return; }
     if (Screen == EScreen::Playing && !bShowering && !bPartnerChanging)

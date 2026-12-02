@@ -332,6 +332,7 @@ FVector FRiverfrontFirstMorningWorld::WardrobePoint() { return At(135,585,Upper+
 FVector FRiverfrontFirstMorningWorld::ShopPoint() { return At(-100,467,ApartmentGroundZ+95); }
 FVector FRiverfrontFirstMorningWorld::FittingRoomPoint() { return At(164,479,ApartmentGroundZ+95); }
 FVector FRiverfrontFirstMorningWorld::ShopMirrorCentre() { return At(211,633.8,ApartmentGroundZ+115); }
+FVector FRiverfrontFirstMorningWorld::MarketShuttle() { return At(-251,-160,ApartmentGroundZ+95); }
 FVector FRiverfrontFirstMorningWorld::StreetPoint() { return At(-83,-179,ApartmentGroundZ+95); }
 FVector FRiverfrontFirstMorningWorld::HomePoint(double X, double Y, double Height) { return At(X,Y,Upper+Height); }
 FVector FRiverfrontFirstMorningWorld::FenceApproach() { return At(FenceX,FenceY-97.,99.); }
@@ -412,6 +413,10 @@ void FRiverfrontFirstMorningWorld::Build(ARiverfrontWorld& World)
 
     Part(ETint::Retaining,70,330,-2,925,880,12,true);
     Part(ETint::Paving,60,-129,1,925,166,6,true);
+
+    Part(ETint::Rail,-251,-111,94,5,5,180);
+    Part(ETint::Paint,-251,-111,166,138,7,34);
+    Lettering(World,TEXT("CANAL SHUTTLE"),At(-251,-116,166),-90.,12.,FColor(255,244,223));
 
     // An open courtyard beside Kesar. The thin iron fence crosses to the same
     // paving, while the solid stone edge leads onto a raised dispatch landing.

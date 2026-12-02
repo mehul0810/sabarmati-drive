@@ -2797,7 +2797,7 @@ void ARiverfrontPlayerController::RunHomeRoutineReview(bool bContinue, const FSt
         TArray<FVector> Route;
         int32 Leg = 0;
         bool bCaughtSleeper = false;
-        bool bFilmCaptured = false;
+        bool bFilmCaptured = false, bMealSeated = false;
         bool bGiftCaptured = false;
     };
     const auto Review = MakeShared<FReview>();
@@ -2909,12 +2909,21 @@ void ARiverfrontPlayerController::RunHomeRoutineReview(bool bContinue, const FSt
             if (!WalkRoute()) return true;
             if (!Person || !Aim(At(73,191,95)).Action.Contains(TEXT("meal together"))) return Fail(TEXT("dining table prompt"));
             Interact();
-            if (HomeScene != EHomeScene::Meal || !Walker->IsSeatedInPlace() || !Person->IsSeatedInPlace())
+            if (HomeScene != EHomeScene::Meal || RestPhase!=ERestPhase::Approach)
                 return Fail(TEXT("shared seated meal"));
             Next(EStep::FinishMeal);
             return true;
         case EStep::FinishMeal:
-            if (HomeScene != EHomeScene::None) return true;
+            if (HomeScene != EHomeScene::None)
+            {
+                if (!Review->bMealSeated && RestPhase==ERestPhase::Seated && Walker->IsSeatedInPlace() && Person && Person->IsSeatedInPlace())
+                {
+                    Review->bMealSeated=true;
+                    Shot(TEXT("home-dining-seated.png"));
+                }
+                return true;
+            }
+            if (!Review->bMealSeated) return Fail(TEXT("both residents reached their chair"));
             if (!ActivityText().Contains(TEXT("Shared a meal")) || IsMoveInputIgnored()) return Fail(TEXT("meal completed"));
             Review->Route = {At(-86,507,95), At(196,507,95), FRiverfrontFirstMorningWorld::TelevisionPoint()};
             Review->Leg = 0;
@@ -2929,6 +2938,7 @@ void ARiverfrontPlayerController::RunHomeRoutineReview(bool bContinue, const FSt
             Next(EStep::Film);
             return true;
         case EStep::Film:
+            if (HomeScene==EHomeScene::Film && (RestPhase==ERestPhase::Approach || RestPhase==ERestPhase::Sit)) return true;
             if (HomeScene!=EHomeScene::Film || !Walker->IsSeatedInPlace() || !Person || !Person->IsSeatedInPlace())
                 return Fail(TEXT("two seated actors and a playing television"));
             if (!Review->bFilmCaptured && HomeFilmPlayer && HomeFilmPlayer->GetTime().GetTotalSeconds() >= 2.2)
@@ -2943,11 +2953,12 @@ void ARiverfrontPlayerController::RunHomeRoutineReview(bool bContinue, const FSt
                 return Fail(TEXT("Mac film decoding did not advance"));
             if (FScreenshotRequest::IsScreenshotRequested()) return true;
             Interact();
-            if (!Button(TEXT("FilmBedtime")) || HomeScene!=EHomeScene::None)
+            if (!Button(TEXT("FilmBedtime")) || RestPhase!=ERestPhase::Rise)
                 return Fail(TEXT("save film and get ready for bed"));
             Next(EStep::Dress);
             return true;
         case EStep::Dress:
+            if (UsingFurniture()) return true;
             if (bPartnerChanging) return true;
             if (!Person) return Fail(TEXT("partner missing for bedtime"));
             if (const auto* Saved=RiverfrontLife::Load(ProfileSlot); Saved && Saved->bPartnerSleepwear)

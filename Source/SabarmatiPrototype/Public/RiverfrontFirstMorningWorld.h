@@ -20,6 +20,7 @@ struct FRiverfrontFirstMorningWorld
     static FVector FittingRoomPoint();
     static FVector ShopMirrorCentre();
     static FVector StreetPoint();
+    static FVector MarketShuttle();
     static FVector HomePoint(double X, double Y, double Height);
     static FVector ShowerPoint();
     static FVector DinnerPoint();

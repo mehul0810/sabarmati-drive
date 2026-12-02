@@ -2,11 +2,44 @@
 
 #include "CoreMinimal.h"
 #include "RiverfrontCrossings.h"
+#include "GrandCityLayout.h"
 #include "RiverfrontWorld.h"
 #include "SabarmatiDistrict.h"
 
 namespace RiverfrontNavigation
 {
+// Keep an active crossing until the far ramp ends, including the portion past the shoreline.
+inline FVector CanalWaypoint(const FVector& Here, const FVector& Target, bool Driving)
+{
+    using namespace GrandCityLayout;
+    const bool Eastbound = Target.X >= CanalEast;
+    if (!Eastbound && Target.X > CanalWest) return Target;
+    const double Direction = Eastbound ? 1. : -1.;
+    const double NearEnd = Eastbound ? WestAbutment : EastAbutment;
+    const double FarEnd = Eastbound ? EastAbutment : WestAbutment;
+    const double WalkOffset = .5 * (BoulevardWidth + BridgeWalkWidth);
+    int32 Bridge = MarketStreet;
+    double Best = TNumericLimits<double>::Max();
+    bool OnDeck = false;
+    for (const int32 Street : {MarketStreet, FoundryStreet})
+    {
+        const double Gap = FMath::Abs(Here.Y-Street);
+        if (Here.X >= WestAbutment && Here.X <= EastAbutment && Gap <= BoulevardWidth*.5 + BridgeWalkWidth)
+        {
+            Bridge = Street;
+            OnDeck = true;
+            break;
+        }
+        const double Cost = Gap + FMath::Abs(Target.Y-Street);
+        if (Cost < Best) { Bridge = Street; Best = Cost; }
+    }
+    if (!OnDeck && (Eastbound ? Here.X >= CanalEast : Here.X <= CanalWest)) return Target;
+    const double Offset = Driving ? -Direction*222. : (Here.Y < Bridge ? -WalkOffset : WalkOffset);
+    const bool Aligned = FMath::Abs(Here.Y-(Bridge+Offset)) < (Driving ? 340. : 88.);
+    const double NextX = (OnDeck || (Aligned && (Here.X-NearEnd)*Direction >= -350.)) ? FarEnd+Direction*200. : NearEnd;
+    return FVector(NextX, Bridge+Offset, Driving ? 68. : 105.);
+}
+
 struct FCrossing
 {
     double X, HalfWidth, WestEnd, EastEnd, WestApproach, EastApproach;

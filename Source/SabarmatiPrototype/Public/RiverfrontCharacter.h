@@ -52,7 +52,7 @@ public:
     void SetFittingPose(bool bFitting);
     bool SitInPlace(const FVector& Seat, double Yaw);
     void LeaveSeatedPose();
-    bool BeginBedRest(const FVector& Seat);
+    bool BeginBedRest(const FVector& Seat, double Yaw = -90.);
     bool BeginPorchDance();
     bool IsPorchDancing() const { return bPorchDancing; }
     void DanceStep(double Beats, float Weight, bool Reply);

@@ -2,6 +2,10 @@
 
 #if !UE_BUILD_SHIPPING
 #include "GrandCityLayout.h"
+#include "RiverfrontCanalDriveReview.h"
+#include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontLifeProfile.h"
+#include "RiverfrontPartner.h"
 #include "RiverfrontCar.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontGameMode.h"
@@ -40,6 +44,37 @@ struct FGrandCityReviewRun
 void ARiverfrontPlayerController::RunGrandCityReview()
 {
     using namespace GrandCityLayout;
+    if (FParse::Param(FCommandLine::Get(),TEXT("GrandCityShuttleReview")))
+    {
+        const double Start=FPlatformTime::Seconds();
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Start](float)
+        {
+            if (FPlatformTime::Seconds()-Start>30.) return FailGrandCityReview(TEXT("shuttle timeout"));
+            auto* Person=Cast<ARiverfrontCharacter>(GetPawn());
+            const auto* WorldMode=GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
+            if (!WorldMode || !Person || bWaking || !Person->GetCharacterMovement()->IsMovingOnGround()) return true;
+            const bool City=WorldMode->IsGrandCity();
+            const bool Arrival=GetWorld()->URL.HasOption(TEXT("CityShuttle"));
+            const FVector Stop=City ? GrandCityLayout::HomeShuttle() : FRiverfrontFirstMorningWorld::MarketShuttle();
+            if (Arrival && FVector::Dist2D(Person->GetActorLocation(),Stop)>85.) return FailGrandCityReview(TEXT("arrival outside the stop"));
+            const auto* Profile=RiverfrontLife::Load(ProfileSlot);
+            if (!Profile || Profile->CashRupees!=100000 || Profile->BankRupees!=500000) return FailGrandCityReview(TEXT("transit wallet or profile"));
+            if (!City && Arrival)
+            {
+                if (IsShowingMenu() || IsMoveInputIgnored() || !Partner.IsValid()) return FailGrandCityReview(TEXT("return to free movement and partner"));
+                UE_LOG(LogTemp,Display,TEXT("Grand City shuttle review passed: Kesar to Market and back through E, arrival, wallet, partner and free movement."));
+                FPlatformMisc::RequestExitWithStatus(false,0); return false;
+            }
+            // Place the test resident near the stop. The player-facing prompt and normal E action perform both transfers.
+            if (!Person->TeleportTo(Stop-FVector(75,0,0),FRotator::ZeroRotator)) return FailGrandCityReview(TEXT("walkable stop"));
+            SetControlRotation(FRotator(-6,0,0));
+            if (!UpdateInteractionPrompt().Action.Contains(TEXT("shuttle"))) return FailGrandCityReview(TEXT("transit prompt"));
+            Interact();
+            if (!bTravelling) return FailGrandCityReview(TEXT("shuttle action"));
+            return false;
+        }));
+        return;
+    }
     const auto* Mode=GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     auto* Walker=Cast<ARiverfrontCharacter>(GetPawn());
     auto* Car=Mode ? Mode->GetCar() : nullptr;
@@ -69,6 +104,55 @@ void ARiverfrontPlayerController::RunGrandCityReview()
                 }
                 ++Run->Probes;
             }
+    int32 WalkProbes = 0;
+    for (const int32 Street : {MarketStreet, FoundryStreet})
+        for (const double Side : {-1., 1.})
+            for (int32 X = WestAbutment-200; X <= EastAbutment+200; X += 100)
+            {
+                const double Y = Street + Side*.5*(BoulevardWidth+BridgeWalkWidth);
+                const double Z = BridgeHeight(X)+10.;
+                FHitResult Hit;
+                if (!GetWorld()->LineTraceSingleByObjectType(Hit,FVector(X,Y,Z+40.),FVector(X,Y,Z-40.),
+                    FCollisionObjectQueryParams(ECC_WorldStatic)) || !Hit.GetComponent()
+                    || !Hit.GetComponent()->ComponentHasTag(TEXT("CityFootpath")) || FMath::Abs(Hit.ImpactPoint.Z-Z)>3.)
+                {
+                    UE_LOG(LogTemp,Error,TEXT("Canal pavement discontinuity at %.0f,%.0f (height %.1f, hit %s)"),double(X),Y,Z,*GetNameSafe(Hit.GetComponent()));
+                    FailGrandCityReview(TEXT("bridge pavement and street landing"));
+                    return;
+                }
+                ++WalkProbes;
+            }
+    UE_LOG(LogTemp,Display,TEXT("Grand City: %d pedestrian pavement contacts across both bridges and landings."),WalkProbes);
+    if (FParse::Param(FCommandLine::Get(),TEXT("GrandCityWalkBridge")))
+    {
+        const double Y=MarketStreet+.5*(BoulevardWidth+BridgeWalkWidth);
+        const FVector Start(WestAbutment-280.,Y,107.);
+        if (!Walker->TeleportTo(Start,FRotator::ZeroRotator)) { FailGrandCityReview(TEXT("pavement approach")); return; }
+        SetControlRotation(FRotator(-8.,0,0));
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Start,Y,Begin=FPlatformTime::Seconds(),Steps=0](float) mutable
+        {
+            auto* Person=Cast<ARiverfrontCharacter>(GetPawn());
+            if (!Person || FPlatformTime::Seconds()-Begin>120.) return FailGrandCityReview(TEXT("walking across Market Bridge"));
+            const FVector Here=Person->GetActorLocation();
+            if (Here.X>Start.X+100.)
+            {
+                FHitResult Floor;
+                if (!GetWorld()->LineTraceSingleByObjectType(Floor,Here,Here-FVector(0,0,150),FCollisionObjectQueryParams(ECC_WorldStatic))
+                    || !Floor.GetComponent() || !Floor.GetComponent()->ComponentHasTag(TEXT("CityFootpath"))
+                    || FMath::Abs(Here.Y-Y)>60. || !Person->GetCharacterMovement()->IsMovingOnGround())
+                    return FailGrandCityReview(TEXT("pedestrian left the bridge pavement"));
+                ++Steps;
+            }
+            if (Here.X>=GrandCityLayout::EastAbutment+200.)
+            {
+                UE_LOG(LogTemp,Display,TEXT("Grand City bridge walk passed: %.1f m, %d grounded frames, %.1f seconds."),(Here.X-Start.X)/100.,Steps,FPlatformTime::Seconds()-Begin);
+                FPlatformMisc::RequestExitWithStatus(false,0); return false;
+            }
+            Person->AddMovementInput(FVector::ForwardVector,1.f,true);
+            return true;
+        }));
+        return;
+    }
     Run->Spawn=Walker->GetActorLocation();
     Run->Started=FPlatformTime::Seconds();
     int32 Seconds=8;
@@ -143,6 +227,12 @@ void ARiverfrontPlayerController::RunGrandCityReview()
             if (Run->Stage==2 && Now-Run->StageStarted>=1.5)
             {
                 if (GetPawn()!=Parked) return FailGrandCityReview(TEXT("car possession"));
+                int32 DriveSeconds = 0;
+                if (FParse::Value(FCommandLine::Get(),TEXT("GrandCityDriveSeconds="),DriveSeconds))
+                {
+                    StartCanalDriveReview(*this,*Parked,Evidence,FMath::Clamp(DriveSeconds,30,1200));
+                    return false;
+                }
                 FScreenshotRequest::RequestScreenshot(Evidence/TEXT("canal-district-driving.png"),false,false);
                 ++Run->Stage;
                 return true;

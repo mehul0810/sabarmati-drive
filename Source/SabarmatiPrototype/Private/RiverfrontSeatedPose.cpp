@@ -114,11 +114,11 @@ void ARiverfrontCharacter::DanceStep(double Beats, float Weight, bool Reply)
     ChangingMesh->RefreshFollowerComponents();
 }
 
-bool ARiverfrontCharacter::BeginBedRest(const FVector& Seat)
+bool ARiverfrontCharacter::BeginBedRest(const FVector& Seat, double Yaw)
 {
     if (!PrepareGroundedPose()) return false;
     SeatOrigin=Seat;
-    SeatFacing=FRotator(0.,-90.,0.);
+    SeatFacing=FRotator(0.,Yaw,0.);
     bSharedSeated=true;
     SampleBedRest(0.f,0.f);
     return true;

@@ -35,6 +35,20 @@ bool FSabarmatiBridgeGuidance::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(CarExit.X,CarMid.X) && FMath::IsNearlyEqual(CarExit.Y,-26010.));
     TestEqual(TEXT("guidance becomes direct after arriving on the destination bank"),
         Waypoint(FVector(CarMid.X,-26100.,68.),CarEast,true,68.),CarEast);
+    using namespace GrandCityLayout;
+    const FVector Market(MarketX,MarketStreet+690.,105.), Park(ParkX,MarketStreet+690.,105.);
+    const FVector BridgeMiddle((WestAbutment+EastAbutment)*.5,MarketStreet+640.,570.);
+    const FVector Quay(EastAbutment+250.,MarketStreet+650.,105.);
+    const FVector Foundry(FoundryX,FoundryStreet+680.,105.);
+    const FVector UpperEast(EastStreets[0],FoundryStreet+680.,105.);
+    const FVector Walking = RiverfrontNavigation::CanalWaypoint(Market,Park,false);
+    const FVector Driving = RiverfrontNavigation::CanalWaypoint(Market,Park,true);
+    TestTrue(TEXT("pedestrian approach is on the paved side"), Walking.X==WestAbutment && Walking.Y>MarketStreet+BoulevardWidth*.5);
+    TestTrue(TEXT("eastbound drivers follow their traffic lane"), Driving.X==WestAbutment && Driving.Y==MarketStreet-222.);
+    TestTrue(TEXT("westbound drivers follow their own lane"), RiverfrontNavigation::CanalWaypoint(Quay,Market,true).Y==MarketStreet+222.);
+    TestTrue(TEXT("finish the active bridge before heading to the park"), RiverfrontNavigation::CanalWaypoint(BridgeMiddle,Park,false).X>EastAbutment);
+    TestEqual(TEXT("release route at far landing"),RiverfrontNavigation::CanalWaypoint(Quay,Park,false),Park);
+    TestTrue(TEXT("northern district uses Foundry bridge"),RiverfrontNavigation::CanalWaypoint(UpperEast,Foundry,true).Y==FoundryStreet+222.);
     return true;
 }
 #endif

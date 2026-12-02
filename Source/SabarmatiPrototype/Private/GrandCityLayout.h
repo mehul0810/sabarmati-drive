@@ -1,11 +1,13 @@
 #pragma once
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
 
 // Street centerlines, lot boundaries and destinations in Unreal centimetres.
 namespace GrandCityLayout
 {
 constexpr int BoulevardWidth = 1120;
 constexpr int LocalWidth = 840;
+constexpr int BridgeWalkWidth = 180;
 constexpr int CanalWest = -14500;
 constexpr int CanalEast = -4400;
 constexpr int WestAbutment = -22000;
@@ -18,6 +20,7 @@ constexpr int FoundryStreet = CrossStreets[3];
 constexpr int StartX = -35500;
 constexpr int CarY = MarketStreet + 462;
 constexpr int WalkY = MarketStreet + 688;
+inline FVector HomeShuttle() { return FVector(StartX+890,WalkY,105.); }
 constexpr int MarketX = -39500;
 constexpr int ParkX = 14400;
 constexpr int QuayX = 4700;

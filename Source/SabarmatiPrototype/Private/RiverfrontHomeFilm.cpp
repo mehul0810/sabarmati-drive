@@ -86,7 +86,6 @@ void ARiverfrontPlayerController::KeepWatchingFilm()
     if (HomeScene != EHomeScene::Film || !bPartnerAskedToSwitch || bPartnerLeftFilm) return;
     if (auto* Person=ScenePartner.Get())
     {
-        Person->LeaveSeatedPose();
         bPartnerLeftFilm = true;
         Notice(FString(Person->PartnerName()) + TEXT(" · I’ll get ready while you finish."));
     }
@@ -95,8 +94,17 @@ void ARiverfrontPlayerController::KeepWatchingFilm()
 void ARiverfrontPlayerController::PlayHomeFilm(int32 Film)
 {
     if (!HasHomeFilm(Film)) return;
-    if (HomeScene == EHomeScene::Film) StopHomeFilm(true);
-    else ResumeDrive();
+    ResumeDrive();
+    if (HomeScene == EHomeScene::Film)
+    {
+        CloseHomeFilmSource(true);
+        OpenHomeFilmSource(Film);
+    }
+    else if (StartHomeScene(EHomeScene::Film)) RequestedFilm=Film;
+}
+
+void ARiverfrontPlayerController::OpenHomeFilmSource(int32 Film)
+{
     auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     const auto* World = Mode ? Mode->GetDistrict() : nullptr;
     auto* Television = World ? World->GetTelevision() : nullptr;
@@ -104,11 +112,12 @@ void ARiverfrontPlayerController::PlayHomeFilm(int32 Film)
         (FString(HomeFilms[Film].Key) + TEXT(".mp4")));
     if (!Television || !FPaths::FileExists(File))
     {
+        RiseFromFurniture();
         Notice(TEXT("This film is unavailable."));
         return;
     }
     auto* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/MediaPlate/M_MediaPlate_Opaque.M_MediaPlate_Opaque"));
-    if (!Base || !StartHomeScene(EHomeScene::Film)) return;
+    if (!Base) { RiseFromFurniture(); Notice(TEXT("The television could not start.")); return; }
     if (!HomeFilmPlayer)
     {
         HomeFilmPlayer = NewObject<UMediaPlayer>(this);
@@ -151,7 +160,7 @@ void ARiverfrontPlayerController::PlayHomeFilm(int32 Film)
         FilmBookmarkMs = Profile->FilmBookmarks.FindRef(FName(HomeFilms[Film].Key));
     FilmOpenedAt = GetWorld()->GetTimeSeconds();
     FilmWatchStart = 0.;
-    bFilmStarted = bPartnerAskedToSwitch = bPartnerLeftFilm = bFilmPausedForMenu = false;
+    bFilmStarted = bPartnerAskedToSwitch = bFilmPausedForMenu = false;
     auto* Source = NewObject<UFileMediaSource>(HomeFilmPlayer);
     Source->SetFilePath(File);
     if (!HomeFilmPlayer->OpenSource(Source))
@@ -197,7 +206,16 @@ void ARiverfrontPlayerController::TickHomeFilm()
 void ARiverfrontPlayerController::StopHomeFilm(bool bKeepBookmark, bool bHeadToWardrobe)
 {
     if (HomeScene != EHomeScene::Film) return;
+    CloseHomeFilmSource(bKeepBookmark);
+    if (Screen==EScreen::Life && !GetWorld()->bIsTearingDown) ResumeDrive();
+    bWardrobeAfterFilm=bHeadToWardrobe;
+    RiseFromFurniture();
+}
+
+void ARiverfrontPlayerController::CloseHomeFilmSource(bool bKeepBookmark)
+{
     FText Error;
+    GetWorldTimerManager().ClearTimer(HomeSceneTimer);
     if (HomeFilmPlayer && HasHomeFilm(PlayingFilm))
     {
         if (bFilmStarted)
@@ -210,19 +228,7 @@ void ARiverfrontPlayerController::StopHomeFilm(bool bKeepBookmark, bool bHeadToW
     if (FilmSurface) FilmSurface->SetVisibility(false);
     PlayingFilm = INDEX_NONE;
     bFilmPausedForMenu = false;
-    EndHomeScene();
-    if (Screen==EScreen::Life && !GetWorld()->bIsTearingDown) ResumeDrive();
     if (!Error.IsEmpty()) Notice(Error.ToString());
-    if (bHeadToWardrobe)
-    {
-        if (auto* Person = Partner.Get())
-            if (auto* Walker = HomeWalker())
-            {
-                Person->StartWalk(*Walker);
-                bPartnerFollowing = true;
-                Notice(FString(Person->PartnerName()) + TEXT(" · Let’s get ready at the wardrobe."));
-            }
-    }
 }
 
 void ARiverfrontPlayerController::FinishHomeFilm()
