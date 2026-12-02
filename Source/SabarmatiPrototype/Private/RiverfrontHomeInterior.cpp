@@ -1,4 +1,5 @@
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontWorld.h"
 
 #include "Components/AudioComponent.h"
@@ -156,21 +157,26 @@ void FRiverfrontFirstMorningWorld::BuildHomeInterior(ARiverfrontWorld& World)
     for (double X : {-266., -146.}) Part(ETint::Rail, X, -52, 20, {5, 31, 40});
 }
 
-bool ARiverfrontWorld::SetShowerRunning(bool bRunning)
+bool ARiverfrontWorld::SetShowerRunning(bool bRunning, bool bBungalow)
 {
-    if (!ShowerSpray) return false;
-    ShowerSpray->SetVisibility(bRunning);
-    if (ShowerWater)
+    auto* Spray = bBungalow ? BungalowShowerSpray.Get() : ShowerSpray.Get();
+    auto* Water = bBungalow ? BungalowShowerWater.Get() : ShowerWater.Get();
+    FTimerHandle& Timer = bBungalow ? BungalowShowerSprayTimer : ShowerSprayTimer;
+    if (!Spray) return false;
+    Spray->SetVisibility(bRunning);
+    if (Water)
     {
-        if (bRunning) ShowerWater->FadeIn(.25f, .35f);
-        else ShowerWater->FadeOut(.25f, 0.f);
+        if (bRunning) Water->FadeIn(.25f, .35f);
+        else Water->FadeOut(.25f, 0.f);
     }
     if (!bRunning)
     {
-        GetWorldTimerManager().ClearTimer(ShowerSprayTimer);
+        GetWorldTimerManager().ClearTimer(Timer);
         return true;
     }
-    const auto Update = [this]
+    const FVector Origin = bBungalow ? FRiverfrontBungalowWorld::ShowerSprayOrigin()
+        : FRiverfrontFirstMorningWorld::HomePoint(260., 76., 202.);
+    const auto Update = [this, Spray, Origin]
     {
         const double Time = GetWorld()->GetTimeSeconds();
         TArray<FTransform> Drops;
@@ -180,13 +186,12 @@ bool ARiverfrontWorld::SetShowerRunning(bool bRunning)
             const double Fall = FMath::Fmod(I * 18.5 + Time * (465. + I % 7 * 26.), 198.);
             const double Angle = I * 2.399963;
             const double Radius = (I % 6 + 2.) * (1.3 + Fall * .012);
-            const FVector Point = FRiverfrontFirstMorningWorld::HomePoint(
-                260. + FMath::Cos(Angle) * Radius, 76. + FMath::Sin(Angle) * Radius, 202. - Fall);
+            const FVector Point(Origin.X + FMath::Cos(Angle) * Radius, Origin.Y + FMath::Sin(Angle) * Radius, Origin.Z - Fall);
             Drops.Emplace(FRotator::ZeroRotator, Point, FVector(.005, .005, .064 + I % 5 * .013));
         }
-        ShowerSpray->BatchUpdateInstancesTransforms(0, Drops, true, true, true);
+        Spray->BatchUpdateInstancesTransforms(0, Drops, true, true, true);
     };
     Update();
-    GetWorldTimerManager().SetTimer(ShowerSprayTimer, FTimerDelegate::CreateWeakLambda(this, Update), .045f, true);
+    GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, Update), .045f, true);
     return true;
 }

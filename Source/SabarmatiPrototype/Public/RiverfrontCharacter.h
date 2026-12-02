@@ -24,6 +24,8 @@ class UCameraComponent;
 class USpringArmComponent;
 class USceneComponent;
 class USkeletalMesh;
+class USkeletalMeshComponent;
+class UGroomComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UAnimSequence;
@@ -91,6 +93,22 @@ public:
     bool HasHeldWardrobeProp(FName Id) const;
     USkeletalMeshComponent* GetAvatarMesh() const;
     float GetTraversalHandContact(bool bRight, FVector& OutPalm, FVector& OutElbow) const;
+    float GetSocialHandContact(bool bRight, FVector& OutPalm, FVector& OutElbow) const;
+    void SetSocialLookTarget(AActor* Target, float Duration = 3.5f);
+    void SetSocialHandGoal(bool bRight, const FVector& WorldPalm, const FVector& WorldElbowPole, float Alpha, float FingerCurl = 0.55f);
+
+    UFUNCTION(BlueprintPure, CustomThunk, Category="Sabarmati|Motion", meta=(CustomStructureParam="OutProperties"))
+    void FillMotionProperties(int32& OutProperties);
+    DECLARE_FUNCTION(execFillMotionProperties);
+
+    bool IsMetaHumanActive() const { return bMetaHumanActive; }
+    virtual void Landed(const FHitResult& Hit) override;
+    void ClearSocialHandGoals();
+    void SetBodyGesturePose(float ForwardLeanDeg, float HeadTiltDeg, float Smile, bool bCloseEyes);
+    void GetLocomotionRealism(float& OutBreathSignal, float& OutLeanPitch, float& OutBankRoll,
+        float& OutLookYaw, float& OutLookPitch, float& OutHeadTilt, float& OutChestLean,
+        float& OutPelvisDrop, float& OutFootOffsetL, float& OutFootOffsetR,
+        FVector& OutFootNormalL, FVector& OutFootNormalR, float& OutFootIKAlpha) const;
 
 protected:
     // The subclass supplies its own skeletal components, materials and animation Blueprint.
@@ -251,10 +269,63 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UPrimitiveComponent> HeldProp;
     FName HeldPropItem;
     UMaterialInterface* ChinoFabric() const;
+    void WriteSandboxMotionProperties(const UScriptStruct* Struct, void* OutAddr) const;
+    void SetupMetaHumanAvatar(ERiverfrontGender Gender);
+    void UpdateMetaHumanWardrobeMaterials();
+    void AttachWristwatchToActiveBody();
     void UseWardrobeMesh(USkeletalMesh* Model, bool bKurta);
+
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanBody;
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanFace;
+    UPROPERTY() TArray<TObjectPtr<UGroomComponent>> MetaHumanGrooms;
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanClothTop;
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanClothBottom;
+    UPROPERTY() TObjectPtr<USkeletalMeshComponent> MetaHumanShoes;
+    bool bMetaHumanActive = false;
+    ERiverfrontGender ActiveMetaHumanGender = ERiverfrontGender::Male;
+    bool bJustLandedMotion = false;
+    FVector LastLandVelocity = FVector::ZeroVector;
+    float JustLandedTimer = 0.f;
     void UpdateWatchAttachment();
     bool bCroppedHair = false;
     void UpdateHair();
+
+    void UpdateGroundedBodyDynamics(float DeltaSeconds);
+    void UpdateFacialExpressions(float DeltaSeconds);
+    TWeakObjectPtr<AActor> SocialLookTarget;
+    float SocialLookTimer = 0.f;
+    float BreathPhase = 0.f;
+    float BreathExertion = 0.f;
+    float BreathSignal = 0.f;
+    float SmoothedLeanPitch = 0.f;
+    float SmoothedBankRoll = 0.f;
+    float SmoothedLookYaw = 0.f;
+    float SmoothedLookPitch = 0.f;
+    float SmoothedHeadTilt = 0.f;
+    float SmoothedChestLean = 0.f;
+    float TargetHeadTilt = 0.f;
+    float TargetChestLean = 0.f;
+    float TargetSocialSmile = 0.08f;
+    float SmoothedSocialSmile = 0.08f;
+    bool bCloseEyesForGesture = false;
+    float BlinkCountdown = 2.4f;
+    float BlinkDuration = 0.f;
+    float PreviousYaw = 0.f;
+    FVector PreviousVelocity = FVector::ZeroVector;
+    bool bHasMotionHistory = false;
+    float FootOffsetL = 0.f;
+    float FootOffsetR = 0.f;
+    float PelvisDropOffset = 0.f;
+    FVector FootNormalL = FVector::UpVector;
+    FVector FootNormalR = FVector::UpVector;
+    float FootIKAlpha = 0.f;
+    bool bSocialHandGoal[2] = {false, false};
+    FVector SocialHandPalm[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    FVector SocialHandPole[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    float SocialHandTargetAlpha[2] = {0.f, 0.f};
+    float SocialHandCurrentAlpha[2] = {0.f, 0.f};
+    float SocialFingerTarget[2] = {0.22f, 0.22f};
+    float SocialFingerCurrent[2] = {0.22f, 0.22f};
 
     void MakePiece(const TCHAR* Name, USceneComponent* Parent, const FVector& Offset,
         const FVector& Size, FColor Tone);

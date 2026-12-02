@@ -805,6 +805,8 @@ public:
     SLATE_BEGIN_ARGS(SRiverfrontPartnerMenu) {}
         SLATE_ARGUMENT(FString, ReadyLabel)
         SLATE_ARGUMENT(bool, CanHelpChange)
+        SLATE_ARGUMENT(bool, HoldingHands)
+        SLATE_ARGUMENT(bool, AtBungalow)
         SLATE_EVENT(FRiverfrontPartnerChoice, OnChoice)
         SLATE_EVENT(FSimpleDelegate, OnClose)
     SLATE_END_ARGS()
@@ -848,10 +850,22 @@ public:
             + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
             [ Action(TEXT("Talk"), TEXT("PartnerTalk"), ERiverfrontPartnerAction::Talk) ]
             + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Share a warm hug"), TEXT("PartnerHug"), ERiverfrontPartnerAction::Hug) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Kiss warmly"), TEXT("PartnerKiss"), ERiverfrontPartnerAction::Kiss) ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
+            [
+                Args._HoldingHands ? Action(TEXT("Let go of hands"), TEXT("PartnerReleaseHands"), ERiverfrontPartnerAction::HoldHands)
+                    : Action(TEXT("Hold hands & walk"), TEXT("PartnerHoldHands"), ERiverfrontPartnerAction::HoldHands)
+            ]
+            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,5)
             [
                 bFollowing ? Action(TEXT("Wait here"), TEXT("PartnerWait"), ERiverfrontPartnerAction::Wait)
                     : Action(TEXT("Walk together"), TEXT("PartnerWalk"), ERiverfrontPartnerAction::Walk)
             ];
+        if (!Args._AtBungalow)
+            Body->AddSlot().AutoHeight().Padding(0,0,0,5)
+            [ Action(TEXT("Go to Aangan Bungalow"), TEXT("PartnerBungalow"), ERiverfrontPartnerAction::VisitBungalow) ];
         if (bCanInvite)
             Body->AddSlot().AutoHeight().Padding(0,0,0,5)
             [ Action(TEXT("Go for chai"), TEXT("PartnerChai"), ERiverfrontPartnerAction::Chai) ];
@@ -986,10 +1000,10 @@ TSharedRef<SWidget> MakeRiverfrontLifeMenu(UWorld& World, ERiverfrontLifeMenu Pa
 }
 
 TSharedRef<SWidget> MakeRiverfrontPartnerMenu(const FString& Name, int32 Connection, int32 SharedActivities,
-    bool bFollowing, bool bCanInvite, const FString& ReadyLabel, bool bCanHelpChange, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
+    bool bFollowing, bool bHoldingHands, bool bAtBungalow, bool bCanInvite, const FString& ReadyLabel, bool bCanHelpChange, FRiverfrontPartnerChoice OnChoice, FSimpleDelegate OnClose)
 {
     return SNew(RiverfrontFittingUI::SRiverfrontPartnerMenu, Name, Connection, SharedActivities, bFollowing, bCanInvite)
-        .ReadyLabel(ReadyLabel).CanHelpChange(bCanHelpChange).OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
+        .ReadyLabel(ReadyLabel).CanHelpChange(bCanHelpChange).HoldingHands(bHoldingHands).AtBungalow(bAtBungalow).OnChoice(MoveTemp(OnChoice)).OnClose(MoveTemp(OnClose));
 }
 
 TSharedRef<SWidget> MakeRiverfrontChoiceMenu(const FString& Title, const FString& Detail,

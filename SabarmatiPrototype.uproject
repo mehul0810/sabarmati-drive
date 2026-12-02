@@ -20,6 +20,53 @@
       "TargetAllowList": [
         "Editor"
       ]
+    },
+    { "Name": "MetaHumanCharacter", "Enabled": true },
+    { "Name": "MetaHumanSDK", "Enabled": true },
+    { "Name": "RigLogic", "Enabled": true },
+    { "Name": "HairStrands", "Enabled": true },
+    { "Name": "IKRig", "Enabled": true },
+    { "Name": "LiveLink", "Enabled": true },
+    { "Name": "LiveLinkControlRig", "Enabled": true },
+    { "Name": "Dataflow", "Enabled": true },
+    { "Name": "ChaosClothAsset", "Enabled": true },
+    { "Name": "ChaosClothAssetEditorCore", "Enabled": true },
+    { "Name": "ChaosOutfitAsset", "Enabled": true },
+    { "Name": "AnimationWarping", "Enabled": true },
+    { "Name": "AnimationLocomotionLibrary", "Enabled": true },
+    { "Name": "PoseSearch", "Enabled": true },
+    { "Name": "MotionWarping", "Enabled": true },
+    { "Name": "Chooser", "Enabled": true },
+    { "Name": "AnimationLayering", "Enabled": true },
+    { "Name": "CurveExpression", "Enabled": true },
+    { "Name": "DrawDebugLibrary", "Enabled": true },
+    { "Name": "SmartObjects", "Enabled": true },
+    { "Name": "Locomotor", "Enabled": true },
+    { "Name": "Mover", "Enabled": true },
+    { "Name": "NetworkPrediction", "Enabled": true },
+    { "Name": "ChaosMover", "Enabled": true },
+    { "Name": "MovieSceneAnimMixer", "Enabled": true },
+    { "Name": "GameplayInteractions", "Enabled": true },
+    {
+      "Name": "EditorScriptingUtilities",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
+    },
+    {
+      "Name": "MeshModelingToolset",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
+    },
+    {
+      "Name": "GeometryScripting",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
     }
   ]
 }

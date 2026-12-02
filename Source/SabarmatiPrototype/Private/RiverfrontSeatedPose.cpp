@@ -27,6 +27,20 @@ void ARiverfrontCharacter::ReachSeated(FName Upper, FName Middle, FName End, con
 bool ARiverfrontCharacter::SitInPlace(const FVector& Seat, double Yaw)
 {
     if (bSharedSeated || bLyingOnBed || !SupportsClothingChange()) return false;
+    if (bMetaHumanActive)
+    {
+        BeforeSharedSeat = MetaHumanBody ? MetaHumanBody->GetRelativeTransform() : FTransform::Identity;
+        SetFittingPose(true);
+        SeatOrigin = Seat;
+        SeatFacing = FRotator(0., Yaw, 0.);
+        SetActorLocationAndRotation(Seat + FVector(0., 0., 56.), SeatFacing);
+        if (MetaHumanBody)
+        {
+            MetaHumanBody->SetRelativeLocation(FVector(0.f, 0.f, -26.f));
+        }
+        bSharedSeated = true;
+        return true;
+    }
     auto* Body = GetMesh();
     BeforeSharedSeat = Body->GetRelativeTransform();
     SetFittingPose(true);
@@ -66,6 +80,12 @@ bool ARiverfrontCharacter::SitInPlace(const FVector& Seat, double Yaw)
 bool ARiverfrontCharacter::PrepareGroundedPose()
 {
     if (bSharedSeated || bPorchDancing || bLyingOnBed || bIsCrouched || !SupportsClothingChange()) return false;
+    if (bMetaHumanActive)
+    {
+        BeforeSharedSeat = MetaHumanBody ? MetaHumanBody->GetRelativeTransform() : FTransform::Identity;
+        SetFittingPose(true);
+        return true;
+    }
     auto* Body=GetMesh();
     BeforeSharedSeat=Body->GetRelativeTransform();
     SetFittingPose(true);
@@ -84,7 +104,17 @@ bool ARiverfrontCharacter::BeginPorchDance()
 
 void ARiverfrontCharacter::DanceStep(double Beats, float Weight, bool Reply)
 {
-    if (!bPorchDancing || !ChangingMesh) return;
+    if (!bPorchDancing) return;
+    if (bMetaHumanActive && MetaHumanBody)
+    {
+        const double Beat = PI * (Beats - (Reply ? .18 : 0.));
+        const double Sway = FMath::Sin(Beat * .5);
+        MetaHumanBody->SetRelativeLocationAndRotation(
+            BeforeSharedSeat.GetLocation() + FVector(0., 3.5 * Sway * Weight, 2.5 * FMath::Abs(FMath::Cos(Beat)) * Weight),
+            BeforeSharedSeat.GetRotation() * FRotator(0., 6. * Sway * Weight, 0.).Quaternion());
+        return;
+    }
+    if (!ChangingMesh) return;
     auto* Body=GetMesh();
     const FTransform Standing=BeforeSharedSeat*GetRootComponent()->GetComponentTransform();
     const double Beat=PI*(Beats-(Reply?.18:0.));
@@ -126,7 +156,20 @@ bool ARiverfrontCharacter::BeginBedRest(const FVector& Seat, double Yaw)
 
 void ARiverfrontCharacter::SampleBedRest(float Sit, float Recline)
 {
-    if (!bSharedSeated || !ChangingMesh) return;
+    if (!bSharedSeated) return;
+    if (bMetaHumanActive)
+    {
+        SetActorLocationAndRotation(SeatOrigin + FVector(0., 0., 56. - 14. * Recline), SeatFacing);
+        if (MetaHumanBody)
+        {
+            const float Drop = 26.f * Sit + 34.f * Recline;
+            MetaHumanBody->SetRelativeLocationAndRotation(
+                BeforeSharedSeat.GetLocation() + FVector(0.f, -24.f * Recline, -Drop),
+                BeforeSharedSeat.GetRotation() * FRotator(0.f, 0.f, -72.f * Recline).Quaternion());
+        }
+        return;
+    }
+    if (!ChangingMesh) return;
     auto* Body=GetMesh();
     const FTransform Standing=BeforeSharedSeat*GetRootComponent()->GetComponentTransform();
     const FVector Scale=Standing.GetScale3D();
@@ -318,6 +361,15 @@ void ARiverfrontCharacter::LeaveSeatedPose()
     bPorchDancing = false;
     bSharedSeated = false;
     if (IsPlayerControlled()) Arm->TargetOffset=FVector(0,0,54);
+    if (bMetaHumanActive)
+    {
+        if (MetaHumanBody)
+        {
+            MetaHumanBody->SetRelativeTransform(BeforeSharedSeat);
+        }
+        SetFittingPose(false);
+        return;
+    }
     GetMesh()->SetRelativeTransform(BeforeSharedSeat);
     SetFittingPose(false);
 }

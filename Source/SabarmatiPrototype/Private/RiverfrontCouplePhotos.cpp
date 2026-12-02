@@ -1,6 +1,7 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
 #include "RiverfrontPartner.h"
@@ -64,7 +65,10 @@ void ARiverfrontPlayerController::SetUpPhone()
     if (!Cube || !Parent) return;
     auto* Finish=UMaterialInstanceDynamic::Create(Parent,Camera);
     Finish->SetVectorParameterValue(TEXT("Color"),FLinearColor(.035,.052,.061));
-    const auto At=FRiverfrontFirstMorningWorld::HomePoint;
+    const FVector Base = bBungalowScene ? FRiverfrontBungalowWorld::Point(-355., 1265., 0.)
+        : FRiverfrontFirstMorningWorld::HomePoint(-216., 362., 0.);
+    const FRotator Facing = bBungalowScene ? FRotator(0., 90., 0.) : FRotator::ZeroRotator;
+    const auto Local = [&](double X, double Y, double Z) { return Base + Facing.RotateVector(FVector(X, Y, Z)); };
     const auto Part=[&](FVector Centre,FVector Size,FRotator Rot)
     {
         auto* Piece=NewObject<UStaticMeshComponent>(Camera);
@@ -79,13 +83,13 @@ void ARiverfrontPlayerController::SetUpPhone()
     // A folding phone stand at the foot of the bed, with the lens facing the headboard.
     for (int32 I=0; I<3; ++I)
     {
-        const FVector Floor=At(-216,362,2)+FRotator(0,I*120.,0).RotateVector(FVector(23,0,0));
-        const FVector Hub=At(-216,362,54);
+        const FVector Floor=Local(0.,0.,2.)+FRotator(0,I*120.,0).RotateVector(FVector(23,0,0));
+        const FVector Hub=Local(0.,0.,54.);
         Part((Floor+Hub)*.5,FVector(1.6,1.6,FVector::Dist(Floor,Hub)),FRotationMatrix::MakeFromZ(Hub-Floor).Rotator());
     }
-    Part(At(-216,362,97),FVector(1.8,1.8,87),FRotator::ZeroRotator);
-    Part(At(-216,362,143),FVector(15,.95,7.4),FRotator(0,0,-9));
-    Part(At(-221,362.7,144.8),FVector(2.2,.65,2.2),FRotator::ZeroRotator);
+    Part(Local(0.,0.,97.),FVector(1.8,1.8,87),FRotator::ZeroRotator);
+    Part(Local(0.,0.,143.),FVector(15,.95,7.4),FRotator(0,Facing.Yaw,-9));
+    Part(Local(-5.,0.7,144.8),FVector(2.2,.65,2.2),Facing);
 }
 
 void ARiverfrontPlayerController::OpenPhotoPoses()
@@ -95,9 +99,11 @@ void ARiverfrontPlayerController::OpenPhotoPoses()
     auto* Camera=HomeSceneCamera.Get();
     if (Camera)
     {
-        const auto At=FRiverfrontFirstMorningWorld::HomePoint;
-        const FVector Eye=At(-76,344,153);
-        Camera->SetActorLocationAndRotation(Eye,(At(-217,487,109)-Eye).Rotation());
+        const FVector Eye = bBungalowScene ? FRiverfrontBungalowWorld::Point(-325., 1130., 153.)
+            : FRiverfrontFirstMorningWorld::HomePoint(-76,344,153);
+        const FVector Look = bBungalowScene ? FRiverfrontBungalowWorld::Point(-490., 1265., 109.)
+            : FRiverfrontFirstMorningWorld::HomePoint(-217,487,109);
+        Camera->SetActorLocationAndRotation(Eye,(Look-Eye).Rotation());
         SetViewTarget(Camera);
     }
     TArray<FRiverfrontLifeChoice> Choices;
@@ -118,9 +124,11 @@ void ARiverfrontPlayerController::TakeCouplePhoto(int32 Pose)
     BedBeatStart=GetWorld()->GetTimeSeconds();
     CountdownShown=0;
     bPhotoRequested=false;
-    const auto At=FRiverfrontFirstMorningWorld::HomePoint;
-    const FVector Lens=At(-221,363.5,144.8);
-    Camera->SetActorLocationAndRotation(Lens,(At(-218,485,123)-Lens).Rotation());
+    const FVector Lens = bBungalowScene ? FRiverfrontBungalowWorld::Point(-355.7, 1260., 144.8)
+        : FRiverfrontFirstMorningWorld::HomePoint(-221,363.5,144.8);
+    const FVector Target = bBungalowScene ? FRiverfrontBungalowWorld::Point(-490., 1265., 123.)
+        : FRiverfrontFirstMorningWorld::HomePoint(-218,485,123);
+    Camera->SetActorLocationAndRotation(Lens,(Target-Lens).Rotation());
     Camera->GetCameraComponent()->SetFieldOfView(64.f);
     if (PlayerCameraManager) PlayerCameraManager->SetGameCameraCutThisFrame();
 }

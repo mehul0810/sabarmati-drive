@@ -3,6 +3,7 @@
 #include "RiverfrontCar.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontGameMode.h"
 #include "RiverfrontPedestrian.h"
 #include "RiverfrontPartner.h"
@@ -52,6 +53,7 @@ void ARiverfrontPlayerController::LoadSites()
         {
             const FString Anchor=Where->AsString();
             if (Anchor==TEXT("shuttle")) Point=District->IsGrandCity() ? GrandCityLayout::HomeShuttle() : FRiverfrontFirstMorningWorld::MarketShuttle();
+            else if (Anchor==TEXT("bungalow")) Point=FRiverfrontBungalowWorld::FrontGatePoint();
             else if (Anchor==TEXT("tea")) Point=District->GetTeaCounter();
             else if (Anchor==TEXT("press")) Point=District->GetPressCounter();
             else if (Anchor==TEXT("wardrobe")) Point=FRiverfrontFirstMorningWorld::WardrobePoint();
@@ -86,7 +88,9 @@ bool ARiverfrontPlayerController::CanRestAtBed() const
     if (!bLifeActive || bWaking || bCitySites || !Resident) return false;
     const FVector Position=Resident->GetActorLocation();
     return FVector::DistSquared(Position,FRiverfrontFirstMorningWorld::Bedside())<FMath::Square(105.)
-        || FVector::DistSquared(Position,FRiverfrontFirstMorningWorld::HomePoint(-218,445,95))<FMath::Square(86.);
+        || FVector::DistSquared(Position,FRiverfrontFirstMorningWorld::HomePoint(-218,445,95))<FMath::Square(86.)
+        || FVector::DistSquared(Position,FRiverfrontBungalowWorld::Bedside())<FMath::Square(115.)
+        || FVector::DistSquared(Position,FRiverfrontBungalowWorld::Point(-495,1270,95))<FMath::Square(100.);
 }
 
 ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::FindInteraction() const
@@ -128,10 +132,21 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
     };
     if (CanRestAtBed())
     {
-        const FVector Side=FRiverfrontFirstMorningWorld::Bedside();
-        const FVector Foot=FRiverfrontFirstMorningWorld::HomePoint(FMath::Clamp(Origin.X-FRiverfrontFirstMorningWorld::HomePoint(0,0,0).X,-257.,-179.),445,95);
-        const FVector Nearest=FVector::DistSquared(Origin,Foot)<FVector::DistSquared(Origin,Side) ? Foot : Side;
-        Consider({EInteraction::Bed,nullptr,INDEX_NONE,Nearest+FVector(0,0,36)},105.,true);
+        if (FRiverfrontBungalowWorld::Contains(Origin))
+        {
+            const FVector Side = FRiverfrontBungalowWorld::Bedside();
+            const FVector Foot = FRiverfrontBungalowWorld::Point(-495., FMath::Clamp(Origin.Y - 5450., 1210., 1330.), 95.);
+            const FVector Nearest = FVector::DistSquared(Origin, Foot) < FMath::Square(115.) &&
+                FVector::DistSquared(Origin, Foot) < FVector::DistSquared(Origin, Side) ? Foot : Side;
+            Consider({EInteraction::Bed,nullptr,INDEX_NONE,Nearest+FVector(0,0,36)},115.,true);
+        }
+        else
+        {
+            const FVector Side=FRiverfrontFirstMorningWorld::Bedside();
+            const FVector Foot=FRiverfrontFirstMorningWorld::HomePoint(FMath::Clamp(Origin.X-FRiverfrontFirstMorningWorld::HomePoint(0,0,0).X,-257.,-179.),445,95);
+            const FVector Nearest=FVector::DistSquared(Origin,Foot)<FVector::DistSquared(Origin,Side) ? Foot : Side;
+            Consider({EInteraction::Bed,nullptr,INDEX_NONE,Nearest+FVector(0,0,36)},105.,true);
+        }
     }
     if (Walker && bLifeActive && !bCitySites && Walker->GetCharacterMovement()->IsMovingOnGround())
     {
@@ -145,6 +160,14 @@ ARiverfrontPlayerController::FInteractionTarget ARiverfrontPlayerController::Fin
         Home(EInteraction::Television, FRiverfrontFirstMorningWorld::TelevisionPoint(), 86.);
         Home(EInteraction::PorchRadio, FRiverfrontFirstMorningWorld::HomePoint(137,-62,95), 80.);
         Home(EInteraction::Balcony, FRiverfrontFirstMorningWorld::BalconyPoint(), 64.);
+
+        Home(EInteraction::Wardrobe, FRiverfrontBungalowWorld::WardrobePoint(), 110.);
+        Home(EInteraction::Shower, FRiverfrontBungalowWorld::ShowerPoint(), 105.);
+        Home(EInteraction::Dinner, FRiverfrontBungalowWorld::DiningPoint(), 115.);
+        Home(EInteraction::Television, FRiverfrontBungalowWorld::LivingSofaPoint(), 120.);
+        Home(EInteraction::VerandaSwing, FRiverfrontBungalowWorld::VerandaPoint(), 115.);
+        Home(EInteraction::BackyardBench, FRiverfrontBungalowWorld::BackyardPatioPoint(), 120.);
+        Home(EInteraction::BackyardFirepit, FRiverfrontBungalowWorld::FirepitPoint(), 130.);
     }
     for (int32 Index=0;Index<Sites.Num();++Index)
     {
@@ -193,17 +216,25 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
     if (Target.Kind==EInteraction::None) return Prompt;
     Prompt.Binding=TEXT("Interact");
     Prompt.Anchor=Target.Anchor;
+    const bool bInBungalow = GetPawn() && FRiverfrontBungalowWorld::Contains(GetPawn()->GetActorLocation());
+    const TCHAR* HomeLabel = bInBungalow ? TEXT("Aangan Bungalow") : TEXT("Flat 2B");
     switch (Target.Kind)
     {
     case EInteraction::Bed:
         Prompt.Action=TEXT("Use bedside");
-        Prompt.Subject=TEXT("Flat 2B");
+        Prompt.Subject=HomeLabel;
         // Place the marker above the middle of the quilt.
-        Prompt.Anchor=FRiverfrontFirstMorningWorld::Pillow()+FVector(-38,-58,16);
+        Prompt.Anchor=bInBungalow ? (FRiverfrontBungalowWorld::BedPillow() + FVector(90., 0., 16.))
+            : (FRiverfrontFirstMorningWorld::Pillow()+FVector(-38,-58,16));
+        break;
+    case EInteraction::Wardrobe:
+        Prompt.Action = TEXT("Open your wardrobe");
+        Prompt.Subject = TEXT("Aangan Bungalow");
+        Prompt.Anchor = FRiverfrontBungalowWorld::MirrorCentre();
         break;
     case EInteraction::Shower:
         Prompt.Action = TEXT("Take a shower");
-        Prompt.Subject = TEXT("Flat 2B");
+        Prompt.Subject = HomeLabel;
         break;
     case EInteraction::Dinner:
         Prompt.Action = TEXT("Sit down for a meal together");
@@ -220,6 +251,18 @@ FRiverfrontInteractionPrompt ARiverfrontPlayerController::DescribeInteraction(co
     case EInteraction::Balcony:
         Prompt.Action = TEXT("Spend time on the balcony");
         Prompt.Subject = TEXT("Flat 2B");
+        break;
+    case EInteraction::VerandaSwing:
+        Prompt.Action = TEXT("Sit on the veranda swing");
+        Prompt.Subject = TEXT("Aangan Bungalow");
+        break;
+    case EInteraction::BackyardBench:
+        Prompt.Action = TEXT("Relax under the pergola");
+        Prompt.Subject = TEXT("Backyard");
+        break;
+    case EInteraction::BackyardFirepit:
+        Prompt.Action = TEXT("Sit by the firepit together");
+        Prompt.Subject = TEXT("Backyard");
         break;
     case EInteraction::Place:
         if (const auto* Site=Sites.IsValidIndex(Target.Site) ? &Sites[Target.Site] : nullptr)
@@ -336,11 +379,15 @@ void ARiverfrontPlayerController::UseInteraction(const FInteractionTarget& Targe
         return;
     }
     if (Target.Kind==EInteraction::Bed) { OpenBedMenu(); return; }
+    if (Target.Kind==EInteraction::Wardrobe) { OpenLifeMenu(ERiverfrontLifeMenu::Wardrobe); return; }
     if (Target.Kind==EInteraction::Shower) { StartShower(); return; }
     if (Target.Kind==EInteraction::Dinner) { StartHomeScene(EHomeScene::Meal); return; }
     if (Target.Kind==EInteraction::Television) { OpenFilmMenu(); return; }
     if (Target.Kind==EInteraction::PorchRadio) { InvitePorchDance(); return; }
     if (Target.Kind==EInteraction::Balcony) { StartHomeScene(EHomeScene::Balcony); return; }
+    if (Target.Kind==EInteraction::VerandaSwing) { StartHomeScene(EHomeScene::VerandaSwing); return; }
+    if (Target.Kind==EInteraction::BackyardBench) { StartHomeScene(EHomeScene::BackyardBench); return; }
+    if (Target.Kind==EInteraction::BackyardFirepit) { StartHomeScene(EHomeScene::BackyardFirepit); return; }
     if (Target.Kind==EInteraction::Partner) { OpenPartnerMenu(); return; }
     if (Target.Kind==EInteraction::Pedestrian)
     {
@@ -437,6 +484,9 @@ void ARiverfrontPlayerController::PlayerTick(float DeltaSeconds)
     Super::PlayerTick(DeltaSeconds);
     if (!IsShowingMenu() && HomeScene >= EHomeScene::PillowFight) UpdateBedActivity();
     if (!IsShowingMenu() && UsingFurniture()) UpdateFurniture(DeltaSeconds);
+    if (!IsShowingMenu() && (HomeScene == EHomeScene::Balcony || HomeScene == EHomeScene::VerandaSwing
+        || HomeScene == EHomeScene::BackyardBench || HomeScene == EHomeScene::BackyardFirepit))
+        UpdateCozySit(DeltaSeconds);
     if (!IsShowingMenu()) UpdatePartnerActivity();
     if (IsShowingMenu() || !Checkpoints.IsValidIndex(NextCheckpoint)) return;
     const auto* Car=Cast<ARiverfrontCar>(GetPawn());

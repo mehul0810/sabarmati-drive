@@ -9,6 +9,7 @@
     {"id":"gc-home-shuttle","name":"Kesar Apartments","action":"Take the shuttle home","note":"Shuttle stop","kind":"Shuttle","location":"shuttle","reach_cm":145}
   ],
   "riverfront": [
+    {"id":"bungalow","name":"Aangan Bungalow · Partner Home","action":"Visit the bungalow & backyard","note":"Aangan Bungalow and its private backyard added to your notebook.","kind":"Visit","location":"bungalow","reach_cm":260},
     {"id":"home-wardrobe","name":"Kesar Apartments · Flat 2B","action":"Open your wardrobe","note":"Your wardrobe at home.","kind":"Wardrobe","location":"wardrobe","reach_cm":128},
     {"id":"sutra-fitting","name":"Sutra · Fitting room","action":"Try on clothes","note":"The changing room at Sutra.","kind":"FittingRoom","location":"fitting-room","reach_cm":95},
     {"id":"sutra","name":"Sutra Cloth House","action":"Browse clothes and accessories","note":"Sutra Cloth House.","kind":"ClothesShop","location":"cloth","reach_cm":145},

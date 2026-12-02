@@ -1,4 +1,10 @@
 #include "RiverfrontCharacter.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "GroomComponent.h"
+#include "Misc/PackageName.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "UObject/UnrealType.h"
 #include "Components/PoseableMeshComponent.h"
 #include "TwoBoneIK.h"
 #include "SabarmatiDistrict.h"
@@ -200,6 +206,16 @@ void ARiverfrontCharacter::BeginPlay()
             *GetClass()->GetPathName());
     }
 
+    if (!FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPublicAvatar")) &&
+        FPackageName::DoesPackageExist(TEXT("/Game/Sabarmati/MetaHumans/Arjun/SKM_Arjun_Body")) &&
+        FPackageName::DoesPackageExist(TEXT("/Game/Sabarmati/MetaHumans/Mira/SKM_Mira_Body")) &&
+        FPackageName::DoesPackageExist(TEXT("/Game/Blueprints/SandboxCharacter_CMC_ABP")) &&
+        FPackageName::DoesPackageExist(TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget")))
+    {
+        SetupMetaHumanAvatar(AvatarGender);
+        return;
+    }
+
     // A cooked Unreal Skeletal Mesh, not a runtime read of the raw GLB.
     if (USkeletalMesh* ImportedMesh = LoadPlayerMesh())
     {
@@ -247,6 +263,10 @@ void ARiverfrontCharacter::BeginPlay()
 
 USkeletalMeshComponent* ARiverfrontCharacter::GetAvatarMesh() const
 {
+    if (bMetaHumanActive && MetaHumanBody)
+    {
+        return MetaHumanBody.Get();
+    }
     return AuthoredMotionBody ? AuthoredMotionBody.Get() : GetMesh();
 }
 
@@ -461,6 +481,10 @@ void ARiverfrontCharacter::ApplyProfileAppearance(const URiverfrontLocalProfile&
     WardrobeBottom = Profile.EquippedBottom.IsNone() ? RiverfrontLife::StarterBottom : Profile.EquippedBottom;
     AvatarGender = Profile.AvatarGender;
     bCroppedHair = Profile.bCroppedHair;
+    if (bMetaHumanActive && AvatarGender != ActiveMetaHumanGender)
+    {
+        SetupMetaHumanAvatar(AvatarGender);
+    }
     ApplyWardrobeLook(Profile.EquippedOutfit, Profile.EquippedAccessory, Profile.AppearanceTone);
     ShowHeldWardrobeItem(Profile.HeldWardrobeItem);
 }
@@ -500,6 +524,12 @@ void ARiverfrontCharacter::ApplyWardrobeLook(FName Outfit, FName Accessory, FNam
     {
         ReceiveAvatarAppearance(WardrobeOutfit, WardrobeAccessory, WardrobeTone, bCroppedHair);
         if (AuthoredMotionBody) UpdateWatchAttachment();
+        return;
+    }
+    if (bMetaHumanActive)
+    {
+        UpdateMetaHumanWardrobeMaterials();
+        AttachWristwatchToActiveBody();
         return;
     }
     if (!DefaultAvatarMesh) return;
@@ -646,6 +676,10 @@ void ARiverfrontCharacter::EndChangingPose()
 
 bool ARiverfrontCharacter::SupportsClothingChange() const
 {
+    if (bMetaHumanActive)
+    {
+        return true;
+    }
     return !bBlueprintAvatarActive && DefaultAvatarMesh
         && DefaultAvatarMesh->GetPathName().StartsWith(TEXT("/Game/Sabarmati/Riverfront/People/"));
 }
@@ -822,6 +856,11 @@ void ARiverfrontCharacter::LeaveBed()
 
 void ARiverfrontCharacter::SetFittingPose(bool bFitting)
 {
+    if (bMetaHumanActive)
+    {
+        bInFittingPose = bFitting;
+        return;
+    }
     auto* Movement = GetCharacterMovement();
     if (!bFitting)
     {
@@ -1008,6 +1047,20 @@ void ARiverfrontCharacter::Tick(float DeltaSeconds)
     }
     Breath=FMath::Min(16.f,Breath+3.f*DeltaSeconds);
     UpdateTraversal();
+    if (bMetaHumanActive)
+    {
+        if (JustLandedTimer > 0.f)
+        {
+            JustLandedTimer = FMath::Max(0.f, JustLandedTimer - DeltaSeconds);
+            if (JustLandedTimer <= 0.f)
+            {
+                bJustLandedMotion = false;
+            }
+        }
+        return;
+    }
+    UpdateGroundedBodyDynamics(DeltaSeconds);
+    UpdateFacialExpressions(DeltaSeconds);
     const float FlatSpeed = GetVelocity().Size2D();
     const auto* Body = GetAvatarMesh();
     UpdateAirAnimation();
@@ -1189,6 +1242,16 @@ void ARiverfrontCharacter::SetInCar(bool bInCar)
     if (AuthoredMotionBody && AuthoredMotionBody->GetOwner() != this)
         AuthoredMotionBody->GetOwner()->SetActorHiddenInGame(bInCar);
     if (bBlueprintAvatarActive) ReceiveAvatarInCar(bInCar);
+    if (bMetaHumanActive)
+    {
+        if (MetaHumanClothTop) MetaHumanClothTop->SetComponentTickEnabled(!bInCar);
+        if (MetaHumanClothBottom) MetaHumanClothBottom->SetComponentTickEnabled(!bInCar);
+        if (MetaHumanShoes) MetaHumanShoes->SetComponentTickEnabled(!bInCar);
+        for (UGroomComponent* Groom : MetaHumanGrooms)
+        {
+            if (Groom) Groom->SetComponentTickEnabled(!bInCar);
+        }
+    }
     SetActorEnableCollision(!bInCar);
     SetActorTickEnabled(!bInCar);
     GetCharacterMovement()->StopMovementImmediately();
@@ -1230,4 +1293,721 @@ void ARiverfrontCharacter::ToggleStats()
     {
         Player->ConsoleCommand(TEXT("stat unit"));
     }
+}
+
+void ARiverfrontCharacter::SetSocialLookTarget(AActor* Target, float Duration)
+{
+    SocialLookTarget = Target;
+    SocialLookTimer = Target ? Duration : 0.f;
+}
+
+void ARiverfrontCharacter::SetSocialHandGoal(bool bRight, const FVector& WorldPalm, const FVector& WorldElbowPole, float Alpha, float FingerCurl)
+{
+    if (bMetaHumanActive)
+    {
+        return;
+    }
+    const int32 Index = bRight ? 1 : 0;
+    bSocialHandGoal[Index] = Alpha > 0.f;
+    SocialHandPalm[Index] = WorldPalm;
+    SocialHandPole[Index] = WorldElbowPole;
+    SocialHandTargetAlpha[Index] = FMath::Clamp(Alpha, 0.f, 1.f);
+    SocialFingerTarget[Index] = FMath::Clamp(FingerCurl, 0.f, 1.f);
+}
+
+void ARiverfrontCharacter::ClearSocialHandGoals()
+{
+    for (int32 I = 0; I < 2; ++I)
+    {
+        bSocialHandGoal[I] = false;
+        SocialHandTargetAlpha[I] = 0.f;
+        SocialFingerTarget[I] = 0.22f;
+    }
+}
+
+float ARiverfrontCharacter::GetSocialHandContact(bool bRight, FVector& OutPalm, FVector& OutElbow) const
+{
+    const int32 Index = bRight ? 1 : 0;
+    if (SocialHandCurrentAlpha[Index] <= 0.005f) return 0.f;
+    OutPalm = SocialHandPalm[Index];
+    OutElbow = SocialHandPole[Index];
+    return SocialHandCurrentAlpha[Index];
+}
+
+void ARiverfrontCharacter::SetBodyGesturePose(float ForwardLeanDeg, float HeadTiltDeg, float Smile, bool bCloseEyes)
+{
+    TargetChestLean = FMath::Clamp(ForwardLeanDeg, -12.f, 28.f);
+    TargetHeadTilt = FMath::Clamp(HeadTiltDeg, -22.f, 22.f);
+    TargetSocialSmile = FMath::Clamp(Smile, 0.f, 1.f);
+    bCloseEyesForGesture = bCloseEyes;
+}
+
+void ARiverfrontCharacter::GetLocomotionRealism(float& OutBreathSignal, float& OutLeanPitch, float& OutBankRoll,
+    float& OutLookYaw, float& OutLookPitch, float& OutHeadTilt, float& OutChestLean,
+    float& OutPelvisDrop, float& OutFootOffsetL, float& OutFootOffsetR,
+    FVector& OutFootNormalL, FVector& OutFootNormalR, float& OutFootIKAlpha) const
+{
+    OutBreathSignal = BreathSignal;
+    OutLeanPitch = SmoothedLeanPitch;
+    OutBankRoll = SmoothedBankRoll;
+    OutLookYaw = SmoothedLookYaw;
+    OutLookPitch = SmoothedLookPitch;
+    OutHeadTilt = SmoothedHeadTilt;
+    OutChestLean = SmoothedChestLean;
+    OutPelvisDrop = PelvisDropOffset;
+    OutFootOffsetL = FootOffsetL;
+    OutFootOffsetR = FootOffsetR;
+    OutFootNormalL = FootNormalL;
+    OutFootNormalR = FootNormalR;
+    OutFootIKAlpha = FootIKAlpha;
+}
+
+void ARiverfrontCharacter::UpdateGroundedBodyDynamics(float DeltaSeconds)
+{
+    const float SafeDt = FMath::Clamp(DeltaSeconds, 0.001f, 0.1f);
+    const FVector Velocity = GetVelocity();
+    const float FlatSpeed = Velocity.Size2D();
+    const float CurrentYaw = GetActorRotation().Yaw;
+    if (!bHasMotionHistory)
+    {
+        PreviousYaw = CurrentYaw;
+        PreviousVelocity = Velocity;
+        bHasMotionHistory = true;
+    }
+
+    const float YawRate = FMath::FindDeltaAngleDegrees(PreviousYaw, CurrentYaw) / SafeDt;
+    const FVector Accel = (Velocity - PreviousVelocity) / SafeDt;
+    const float ForwardAccel = FVector::DotProduct(Accel, GetActorForwardVector());
+    PreviousYaw = CurrentYaw;
+    PreviousVelocity = Velocity;
+
+    BreathExertion = FMath::FInterpTo(BreathExertion, FMath::Clamp(FlatSpeed / SprintSpeed, 0.f, 1.f),
+        SafeDt, FlatSpeed > 150.f ? 0.65f : 0.25f);
+    BreathPhase = FMath::Fmod(BreathPhase + SafeDt * FMath::Lerp(1.65f, 3.7f, BreathExertion), 2.f * PI);
+    BreathSignal = FMath::Sin(BreathPhase) * FMath::Lerp(0.9f, 1.9f, BreathExertion);
+
+    const float TargetBank = FMath::Clamp(YawRate * 0.022f * FMath::Clamp(FlatSpeed / 120.f, 0.f, 1.f), -7.f, 7.f);
+    const float TargetPitch = FMath::Clamp(ForwardAccel * 0.007f + FlatSpeed * 0.008f, -5.f, 6.f);
+    SmoothedBankRoll = FMath::FInterpTo(SmoothedBankRoll, TargetBank, SafeDt, 7.f);
+    SmoothedLeanPitch = FMath::FInterpTo(SmoothedLeanPitch, TargetPitch, SafeDt, 7.f);
+    SmoothedChestLean = FMath::FInterpTo(SmoothedChestLean, TargetChestLean, SafeDt, 7.f);
+    SmoothedHeadTilt = FMath::FInterpTo(SmoothedHeadTilt, TargetHeadTilt, SafeDt, 7.f);
+
+    float GoalLookYaw = 0.f, GoalLookPitch = 0.f;
+    if (SocialLookTimer > 0.f) SocialLookTimer = FMath::Max(0.f, SocialLookTimer - SafeDt);
+    if (SocialLookTarget.IsValid() && SocialLookTimer > 0.f)
+    {
+        const FVector Eye = GetActorLocation() + FVector(0., 0., 62.);
+        FVector Aim = SocialLookTarget->GetActorLocation() + FVector(0., 0., 62.);
+        if (const auto* OtherChar = Cast<ARiverfrontCharacter>(SocialLookTarget.Get()))
+            if (const auto* OtherMesh = OtherChar->GetAvatarMesh(); OtherMesh && OtherMesh->DoesSocketExist(TEXT("Head")))
+                Aim = OtherMesh->GetSocketLocation(TEXT("Head"));
+        const FRotator ToTarget = (Aim - Eye).Rotation();
+        const float RelYaw = FMath::FindDeltaAngleDegrees(CurrentYaw, ToTarget.Yaw);
+        if (FMath::Abs(RelYaw) < 105.f)
+        {
+            GoalLookYaw = FMath::Clamp(RelYaw, -46.f, 46.f);
+            GoalLookPitch = FMath::Clamp(FMath::FindDeltaAngleDegrees(0.f, ToTarget.Pitch), -22.f, 22.f);
+        }
+    }
+    else if (IsPlayerControlled() && Controller && !IsMoveInputIgnored())
+    {
+        const FRotator Control = Controller->GetControlRotation();
+        const float RelYaw = FMath::FindDeltaAngleDegrees(CurrentYaw, Control.Yaw);
+        if (FMath::Abs(RelYaw) < 95.f)
+        {
+            GoalLookYaw = FMath::Clamp(RelYaw * 0.55f, -34.f, 34.f);
+            GoalLookPitch = FMath::Clamp(FMath::FindDeltaAngleDegrees(0.f, Control.Pitch) * 0.42f, -16.f, 16.f);
+        }
+    }
+    SmoothedLookYaw = FMath::FInterpTo(SmoothedLookYaw, GoalLookYaw, SafeDt, 6.5f);
+    SmoothedLookPitch = FMath::FInterpTo(SmoothedLookPitch, GoalLookPitch, SafeDt, 6.5f);
+
+    for (int32 I = 0; I < 2; ++I)
+    {
+        SocialHandCurrentAlpha[I] = FMath::FInterpConstantTo(SocialHandCurrentAlpha[I],
+            bSocialHandGoal[I] ? SocialHandTargetAlpha[I] : 0.f, SafeDt, 4.5f);
+        SocialFingerCurrent[I] = FMath::FInterpTo(SocialFingerCurrent[I],
+            bSocialHandGoal[I] ? SocialFingerTarget[I] : 0.22f, SafeDt, 8.f);
+    }
+
+    const bool bCanFootIK = !bIsCrouched && !TraversalSource && !bInFittingPose && !bSharedSeated
+        && !bPorchDancing && !bLyingOnBed && GetCharacterMovement()->IsMovingOnGround()
+        && !GetCharacterMovement()->IsSwimming();
+    const float SpeedScale = 1.f - FMath::Clamp((FlatSpeed - 150.f) / 220.f, 0.f, 0.55f);
+    FootIKAlpha = FMath::FInterpTo(FootIKAlpha, bCanFootIK ? SpeedScale : 0.f, SafeDt, 10.f);
+    if (FootIKAlpha > 0.02f && GetMesh()->DoesSocketExist(TEXT("Footl")) && GetMesh()->DoesSocketExist(TEXT("Footr")))
+    {
+        const double ActorFeetZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const FCollisionObjectQueryParams StaticOnly(ECC_WorldStatic);
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(ResidentFootIK), false, this);
+        const auto SampleFoot = [&](FName Socket, float& OutOffset, FVector& OutNormal)
+        {
+            const FVector FootPos = GetMesh()->GetSocketLocation(Socket);
+            FHitResult Hit;
+            if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(FootPos.X, FootPos.Y, ActorFeetZ + 32.),
+                FVector(FootPos.X, FootPos.Y, ActorFeetZ - 34.), StaticOnly, Query) && Hit.ImpactNormal.Z > 0.55f)
+            {
+                const float Raw = FMath::Clamp(float(Hit.ImpactPoint.Z - ActorFeetZ), -24.f, 20.f);
+                OutOffset = FMath::FInterpTo(OutOffset, Raw, SafeDt, 14.f);
+                OutNormal = FMath::VInterpTo(OutNormal, Hit.ImpactNormal, SafeDt, 14.f).GetSafeNormal();
+            }
+            else
+            {
+                OutOffset = FMath::FInterpTo(OutOffset, 0.f, SafeDt, 10.f);
+                OutNormal = FMath::VInterpTo(OutNormal, FVector::UpVector, SafeDt, 10.f).GetSafeNormal();
+            }
+        };
+        SampleFoot(TEXT("Footl"), FootOffsetL, FootNormalL);
+        SampleFoot(TEXT("Footr"), FootOffsetR, FootNormalR);
+        PelvisDropOffset = FMath::FInterpTo(PelvisDropOffset, FMath::Min(0.f, FMath::Min(FootOffsetL, FootOffsetR)), SafeDt, 14.f);
+    }
+    else
+    {
+        FootOffsetL = FMath::FInterpTo(FootOffsetL, 0.f, SafeDt, 10.f);
+        FootOffsetR = FMath::FInterpTo(FootOffsetR, 0.f, SafeDt, 10.f);
+        PelvisDropOffset = FMath::FInterpTo(PelvisDropOffset, 0.f, SafeDt, 10.f);
+    }
+}
+
+void ARiverfrontCharacter::UpdateFacialExpressions(float DeltaSeconds)
+{
+    auto* Body = GetAvatarMesh();
+    if (!Body || !Body->GetSkeletalMeshAsset() || bInFittingPose || bSharedSeated || bPorchDancing || bLyingOnBed)
+        return;
+
+    const float SafeDt = FMath::Clamp(DeltaSeconds, 0.001f, 0.1f);
+    if (bCloseEyesForGesture)
+    {
+        BlinkDuration = 0.f;
+        Body->SetMorphTarget(TEXT("EveningBlink"), 0.92f);
+    }
+    else
+    {
+        BlinkCountdown -= SafeDt;
+        if (BlinkCountdown <= 0.f)
+        {
+            BlinkDuration = 0.21f;
+            BlinkCountdown = FMath::FRandRange(2.6f, 5.1f);
+        }
+        float BlinkWeight = 0.f;
+        if (BlinkDuration > 0.f)
+        {
+            BlinkDuration = FMath::Max(0.f, BlinkDuration - SafeDt);
+            const float T = 1.f - BlinkDuration / 0.21f;
+            BlinkWeight = FMath::SmoothStep(0.f, 0.35f, T) * (1.f - FMath::SmoothStep(0.45f, 1.f, T));
+        }
+        Body->SetMorphTarget(TEXT("EveningBlink"), BlinkWeight);
+    }
+
+    SmoothedSocialSmile = FMath::FInterpTo(SmoothedSocialSmile, TargetSocialSmile, SafeDt, 4.f);
+    Body->SetMorphTarget(TEXT("EveningSmile"), SmoothedSocialSmile);
+
+    const float GazeRatio = FMath::Clamp(SmoothedLookYaw / 42.f, -1.f, 1.f);
+    Body->SetMorphTarget(TEXT("EveningGazeL"), FMath::Max(0.f, -GazeRatio) * 0.72f);
+    Body->SetMorphTarget(TEXT("EveningGazeR"), FMath::Max(0.f, GazeRatio) * 0.72f);
+
+    Body->SetMorphTarget(TEXT("EveningHandL"), SocialFingerCurrent[0]);
+    Body->SetMorphTarget(TEXT("EveningHandR"), SocialFingerCurrent[1]);
+}
+
+void ARiverfrontCharacter::Landed(const FHitResult& Hit)
+{
+    Super::Landed(Hit);
+    LastLandVelocity = GetVelocity();
+    bJustLandedMotion = true;
+    JustLandedTimer = 0.25f;
+}
+
+DEFINE_FUNCTION(ARiverfrontCharacter::execFillMotionProperties)
+{
+    Stack.MostRecentPropertyAddress = nullptr;
+    Stack.MostRecentPropertyContainer = nullptr;
+    Stack.StepCompiledIn<FStructProperty>(nullptr);
+    void* StructAddr = Stack.MostRecentPropertyAddress;
+    FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+    P_FINISH;
+    P_NATIVE_BEGIN;
+    if (StructProp && StructAddr && StructProp->Struct)
+    {
+        P_THIS->WriteSandboxMotionProperties(StructProp->Struct, StructAddr);
+    }
+    P_NATIVE_END;
+}
+
+namespace
+{
+uint8 FindEnumIndexByTokens(const UEnum* Enum, std::initializer_list<const TCHAR*> Tokens, uint8 DefaultValue)
+{
+    if (!Enum)
+    {
+        return DefaultValue;
+    }
+    const int32 Num = Enum->NumEnums();
+    for (int32 Index = 0; Index < Num; ++Index)
+    {
+        const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+        const FString NameStr = Enum->GetNameStringByIndex(Index);
+        for (const TCHAR* Token : Tokens)
+        {
+            if (Display.Equals(Token, ESearchCase::IgnoreCase) || NameStr.Equals(Token, ESearchCase::IgnoreCase))
+            {
+                return static_cast<uint8>(Enum->GetValueByIndex(Index));
+            }
+        }
+    }
+    for (int32 Index = 0; Index < Num; ++Index)
+    {
+        const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+        for (const TCHAR* Token : Tokens)
+        {
+            if (Display.Contains(Token, ESearchCase::IgnoreCase))
+            {
+                return static_cast<uint8>(Enum->GetValueByIndex(Index));
+            }
+        }
+    }
+    return DefaultValue;
+}
+}
+
+void ARiverfrontCharacter::WriteSandboxMotionProperties(const UScriptStruct* Struct, void* OutAddr) const
+{
+    if (!Struct || !OutAddr)
+    {
+        return;
+    }
+
+    const UCharacterMovementComponent* Move = GetCharacterMovement();
+    const FVector Vel = GetVelocity();
+    const float Speed = Vel.Size2D();
+    const FVector Accel = Move ? Move->GetCurrentAcceleration() : FVector::ZeroVector;
+    const FVector GroundLoc = (Move && Move->CurrentFloor.bBlockingHit)
+        ? FVector(Move->CurrentFloor.HitResult.ImpactPoint)
+        : (GetActorLocation() - FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+    const FVector GroundNorm = (Move && Move->CurrentFloor.bBlockingHit)
+        ? FVector(Move->CurrentFloor.HitResult.ImpactNormal)
+        : FVector::UpVector;
+
+    const FRotator AimRot = Controller ? Controller->GetControlRotation() : GetActorRotation();
+    const FRotator IntentRot = Vel.SizeSquared2D() > 100.0
+        ? Vel.ToOrientationRotator()
+        : GetActorRotation();
+
+    const bool bInAir = Move && Move->IsFalling();
+    const bool bCrouch = bIsCrouched || (Move && Move->IsCrouching());
+
+    for (TFieldIterator<FProperty> It(Struct); It; ++It)
+    {
+        FProperty* Prop = *It;
+        const FString Name = Prop->GetName();
+        void* FieldPtr = Prop->ContainerPtrToValuePtr<void>(OutAddr);
+
+        if (Name.StartsWith(TEXT("Velocity_")))
+        {
+            if (auto* VecProp = CastField<FStructProperty>(Prop))
+            {
+                *static_cast<FVector*>(FieldPtr) = Vel;
+            }
+        }
+        else if (Name.StartsWith(TEXT("InputAcceleration_")))
+        {
+            if (CastField<FStructProperty>(Prop))
+            {
+                *static_cast<FVector*>(FieldPtr) = Accel;
+            }
+        }
+        else if (Name.StartsWith(TEXT("CurrentMaxAcceleration_")))
+        {
+            if (auto* DblProp = CastField<FDoubleProperty>(Prop))
+            {
+                DblProp->SetPropertyValue(FieldPtr, Move ? Move->GetMaxAcceleration() : 650.0);
+            }
+            else if (auto* FltProp = CastField<FFloatProperty>(Prop))
+            {
+                FltProp->SetPropertyValue(FieldPtr, Move ? Move->GetMaxAcceleration() : 650.f);
+            }
+        }
+        else if (Name.StartsWith(TEXT("CurrentMaxDeceleration_")))
+        {
+            const float Decel = Move ? Move->GetMaxBrakingDeceleration() : 1200.f;
+            if (auto* DblProp = CastField<FDoubleProperty>(Prop))
+            {
+                DblProp->SetPropertyValue(FieldPtr, Decel);
+            }
+            else if (auto* FltProp = CastField<FFloatProperty>(Prop))
+            {
+                FltProp->SetPropertyValue(FieldPtr, Decel);
+            }
+        }
+        else if (Name.StartsWith(TEXT("ActorTransform_")))
+        {
+            *static_cast<FTransform*>(FieldPtr) = GetActorTransform();
+        }
+        else if (Name.StartsWith(TEXT("AimingRotation_")))
+        {
+            *static_cast<FRotator*>(FieldPtr) = AimRot;
+        }
+        else if (Name.StartsWith(TEXT("OrientationIntent_")))
+        {
+            if (auto* StructField = CastField<FStructProperty>(Prop); StructField && StructField->Struct)
+            {
+                if (StructField->Struct->GetFName() == NAME_Quat)
+                {
+                    *static_cast<FQuat*>(FieldPtr) = IntentRot.Quaternion();
+                }
+                else
+                {
+                    *static_cast<FRotator*>(FieldPtr) = IntentRot;
+                }
+            }
+        }
+        else if (Name.StartsWith(TEXT("RotationMode_")))
+        {
+            if (auto* ByteProp = CastField<FByteProperty>(Prop))
+            {
+                ByteProp->SetPropertyValue(FieldPtr, FindEnumIndexByTokens(ByteProp->Enum, {TEXT("OrientToMovement"), TEXT("Orient")}, 0));
+            }
+        }
+        else if (Name.StartsWith(TEXT("Stance_")))
+        {
+            if (auto* ByteProp = CastField<FByteProperty>(Prop))
+            {
+                const uint8 Val = bCrouch
+                    ? FindEnumIndexByTokens(ByteProp->Enum, {TEXT("Crouch")}, 1)
+                    : FindEnumIndexByTokens(ByteProp->Enum, {TEXT("Stand")}, 0);
+                ByteProp->SetPropertyValue(FieldPtr, Val);
+            }
+        }
+        else if (Name.StartsWith(TEXT("Gait_")))
+        {
+            if (auto* ByteProp = CastField<FByteProperty>(Prop))
+            {
+                uint8 Val = 0;
+                if (Speed > 265.f)
+                {
+                    Val = FindEnumIndexByTokens(ByteProp->Enum, {TEXT("Sprint")}, 2);
+                }
+                else if (Speed > 155.f)
+                {
+                    Val = FindEnumIndexByTokens(ByteProp->Enum, {TEXT("Run")}, 1);
+                }
+                else
+                {
+                    Val = FindEnumIndexByTokens(ByteProp->Enum, {TEXT("Walk")}, 0);
+                }
+                ByteProp->SetPropertyValue(FieldPtr, Val);
+            }
+        }
+        else if (Name.StartsWith(TEXT("MovementMode_")))
+        {
+            if (auto* ByteProp = CastField<FByteProperty>(Prop))
+            {
+                const uint8 Val = bInAir
+                    ? FindEnumIndexByTokens(ByteProp->Enum, {TEXT("InAir")}, 1)
+                    : FindEnumIndexByTokens(ByteProp->Enum, {TEXT("OnGround")}, 0);
+                ByteProp->SetPropertyValue(FieldPtr, Val);
+            }
+        }
+        else if (Name.StartsWith(TEXT("MovementDirection_")))
+        {
+            if (auto* ByteProp = CastField<FByteProperty>(Prop))
+            {
+                ByteProp->SetPropertyValue(FieldPtr, FindEnumIndexByTokens(ByteProp->Enum, {TEXT("F"), TEXT("Forward")}, 0));
+            }
+        }
+        else if (Name.StartsWith(TEXT("JustLanded_")))
+        {
+            if (auto* BoolProp = CastField<FBoolProperty>(Prop))
+            {
+                BoolProp->SetPropertyValue(FieldPtr, bJustLandedMotion);
+            }
+        }
+        else if (Name.StartsWith(TEXT("LandVelocity_")))
+        {
+            if (CastField<FStructProperty>(Prop))
+            {
+                *static_cast<FVector*>(FieldPtr) = LastLandVelocity;
+            }
+        }
+        else if (Name.StartsWith(TEXT("GroundLocation_")))
+        {
+            if (CastField<FStructProperty>(Prop))
+            {
+                *static_cast<FVector*>(FieldPtr) = GroundLoc;
+            }
+        }
+        else if (Name.StartsWith(TEXT("GroundNormal_")))
+        {
+            if (CastField<FStructProperty>(Prop))
+            {
+                *static_cast<FVector*>(FieldPtr) = GroundNorm;
+            }
+        }
+        else if (Name.StartsWith(TEXT("SteeringTime_")))
+        {
+            if (auto* DblProp = CastField<FDoubleProperty>(Prop))
+            {
+                DblProp->SetPropertyValue(FieldPtr, 0.0);
+            }
+        }
+        else if (Name.StartsWith(TEXT("BasedMovementDelta_")))
+        {
+            *static_cast<FTransform*>(FieldPtr) = FTransform::Identity;
+        }
+        else if (Name.StartsWith(TEXT("InputState_")))
+        {
+            if (auto* SubStructProp = CastField<FStructProperty>(Prop); SubStructProp && SubStructProp->Struct)
+            {
+                for (TFieldIterator<FProperty> SIt(SubStructProp->Struct); SIt; ++SIt)
+                {
+                    if (auto* SubBool = CastField<FBoolProperty>(*SIt))
+                    {
+                        const FString SName = SubBool->GetName();
+                        void* SubPtr = SubBool->ContainerPtrToValuePtr<void>(FieldPtr);
+                        if (SName.StartsWith(TEXT("WantsToCrouch_"))) SubBool->SetPropertyValue(SubPtr, bCrouch);
+                        else if (SName.StartsWith(TEXT("WantsToSprint_"))) SubBool->SetPropertyValue(SubPtr, Speed > 265.f);
+                        else if (SName.StartsWith(TEXT("WantsToWalk_"))) SubBool->SetPropertyValue(SubPtr, Speed <= 155.f);
+                        else SubBool->SetPropertyValue(SubPtr, false);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void ARiverfrontCharacter::SetupMetaHumanAvatar(ERiverfrontGender Gender)
+{
+    const FString CharacterFolder = (Gender == ERiverfrontGender::Female)
+        ? TEXT("/Game/Sabarmati/MetaHumans/Mira")
+        : TEXT("/Game/Sabarmati/MetaHumans/Arjun");
+    const FString Prefix = (Gender == ERiverfrontGender::Female) ? TEXT("Mira") : TEXT("Arjun");
+
+    USkeletalMesh* DriverMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin.SKM_UEFN_Mannequin"));
+    UClass* MotionAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/SandboxCharacter_CMC_ABP.SandboxCharacter_CMC_ABP_C"));
+    UClass* RetargetAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget.ABP_GenericRetarget_C"));
+    UObject* RetargetAsset = LoadObject<UObject>(nullptr, TEXT("/Game/MetaHumans/Common/Common/Rigs/RTG_UEFN_to_Metahuman_nrw.RTG_UEFN_to_Metahuman_nrw"));
+    UClass* FaceAnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/MetaHumans/Common/Face/Face_AnimBP.Face_AnimBP_C"));
+
+    USkeletalMesh* BodyMesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/SKM_%s_Body.SKM_%s_Body"), *CharacterFolder, *Prefix, *Prefix));
+    USkeletalMesh* FaceMesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/SKM_%s_Face.SKM_%s_Face"), *CharacterFolder, *Prefix, *Prefix));
+
+    if (!DriverMesh || !MotionAnimClass || !RetargetAnimClass || !RetargetAsset || !BodyMesh || !FaceMesh)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("SetupMetaHumanAvatar(%s): missing required MetaHuman or Motion Matching asset."), *Prefix);
+        return;
+    }
+
+    bMetaHumanActive = true;
+    ActiveMetaHumanGender = Gender;
+
+    if (PreviewRig)
+    {
+        PreviewRig->SetVisibility(false, true);
+        PreviewRig->SetHiddenInGame(true, true);
+    }
+
+    const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 92.f;
+    USkeletalMeshComponent* Driver = GetMesh();
+    Driver->SetSkeletalMesh(DriverMesh);
+    Driver->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -HalfHeight), FRotator(0.f, -90.f, 0.f));
+    Driver->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    Driver->bEnableUpdateRateOptimizations = false;
+    Driver->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+    Driver->SetAnimInstanceClass(MotionAnimClass);
+    Driver->SetVisibility(false, false);
+    Driver->SetHiddenInGame(true, false);
+
+    if (!MetaHumanBody)
+    {
+        MetaHumanBody = NewObject<USkeletalMeshComponent>(this, TEXT("MetaHumanBody"));
+        MetaHumanBody->SetupAttachment(Driver);
+        MetaHumanBody->RegisterComponent();
+    }
+    MetaHumanBody->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+    MetaHumanBody->ComponentTags.Reset();
+    MetaHumanBody->ComponentTags.Add(TEXT("Metahuman_nrw"));
+    MetaHumanBody->SetSkeletalMesh(BodyMesh);
+    MetaHumanBody->SetCollisionProfileName(TEXT("CharacterMesh"));
+    MetaHumanBody->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    MetaHumanBody->SetCastShadow(true);
+    MetaHumanBody->SetHiddenInGame(false);
+    MetaHumanBody->SetVisibility(true, false);
+    MetaHumanBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    MetaHumanBody->bEnableUpdateRateOptimizations = false;
+    MetaHumanBody->SetDisablePostProcessBlueprint(false);
+    MetaHumanBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+    MetaHumanBody->SetAnimInstanceClass(RetargetAnimClass);
+    if (UAnimInstance* RetargetInst = MetaHumanBody->GetAnimInstance())
+    {
+        if (FObjectProperty* Prop = FindFProperty<FObjectProperty>(RetargetInst->GetClass(), TEXT("RetargetAsset")))
+        {
+            Prop->SetObjectPropertyValue_InContainer(RetargetInst, RetargetAsset);
+        }
+        if (FObjectProperty* SourceProp = FindFProperty<FObjectProperty>(RetargetInst->GetClass(), TEXT("SourceMeshComponent")))
+        {
+            SourceProp->SetObjectPropertyValue_InContainer(RetargetInst, Driver);
+        }
+    }
+
+    if (!MetaHumanFace)
+    {
+        MetaHumanFace = NewObject<USkeletalMeshComponent>(this, TEXT("MetaHumanFace"));
+        MetaHumanFace->SetupAttachment(MetaHumanBody);
+        MetaHumanFace->RegisterComponent();
+    }
+    MetaHumanFace->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+    MetaHumanFace->SetSkeletalMesh(FaceMesh);
+    MetaHumanFace->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MetaHumanFace->SetCastShadow(true);
+    MetaHumanFace->SetHiddenInGame(false);
+    MetaHumanFace->SetVisibility(true, false);
+    MetaHumanFace->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    MetaHumanFace->bEnableUpdateRateOptimizations = false;
+    if (FaceAnimClass)
+    {
+        MetaHumanFace->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+        MetaHumanFace->SetAnimInstanceClass(FaceAnimClass);
+    }
+
+    for (UGroomComponent* OldGroom : MetaHumanGrooms)
+    {
+        if (OldGroom)
+        {
+            OldGroom->DestroyComponent();
+        }
+    }
+    MetaHumanGrooms.Reset();
+
+    const TCHAR* GroomSlots[] = {TEXT("Hair"), TEXT("Eyebrows"), TEXT("Eyelashes"), TEXT("Beard"), TEXT("Mustache")};
+    for (const TCHAR* Slot : GroomSlots)
+    {
+        const FString BindingPath = FString::Printf(TEXT("%s/Grooms/GB_%s_%s.GB_%s_%s"), *CharacterFolder, *Prefix, Slot, *Prefix, Slot);
+        if (!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(BindingPath)))
+        {
+            continue;
+        }
+        if (UGroomBindingAsset* Binding = LoadObject<UGroomBindingAsset>(nullptr, *BindingPath))
+        {
+            if (UGroomAsset* Groom = Binding->GetGroom())
+            {
+                UGroomComponent* GroomComp = NewObject<UGroomComponent>(this, *FString::Printf(TEXT("MetaHuman_%s"), Slot));
+                GroomComp->SetupAttachment(MetaHumanFace);
+                GroomComp->RegisterComponent();
+                GroomComp->SetGroomAsset(Groom, Binding, true);
+                GroomComp->SetEnableSimulation(false);
+                // LOD 2 switches Hair/Brow/Eyelash/Beard grooms to lightweight Cards geometry
+                GroomComp->SetForcedLOD(2);
+                GroomComp->SetCastShadow(false);
+                MetaHumanGrooms.Add(GroomComp);
+            }
+        }
+    }
+
+    auto AttachSkeletalGarment = [&](TObjectPtr<USkeletalMeshComponent>& SlotComp, const TCHAR* CompName,
+        const TCHAR* MeshPath, const TCHAR* MatPath, const TCHAR* AnimClassPath, bool bUseLeaderPose)
+    {
+        if (USkeletalMesh* GarmentMesh = LoadObject<USkeletalMesh>(nullptr, MeshPath))
+        {
+            if (!SlotComp)
+            {
+                SlotComp = NewObject<USkeletalMeshComponent>(this, CompName);
+                SlotComp->SetupAttachment(MetaHumanBody);
+                SlotComp->RegisterComponent();
+            }
+            SlotComp->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+            SlotComp->SetSkeletalMesh(GarmentMesh);
+            SlotComp->SetLeaderPoseComponent(bUseLeaderPose ? MetaHumanBody.Get() : nullptr);
+            if (!bUseLeaderPose && AnimClassPath)
+            {
+                if (UClass* GarmentAnimClass = LoadClass<UObject>(nullptr, AnimClassPath))
+                {
+                    SlotComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+                    SlotComp->SetAnimInstanceClass(GarmentAnimClass);
+                }
+            }
+            else if (bUseLeaderPose)
+            {
+                SlotComp->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+            }
+            if (MatPath)
+            {
+                if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, MatPath))
+                {
+                    SlotComp->SetMaterial(0, Mat);
+                }
+            }
+            SlotComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+            SlotComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            SlotComp->SetCastShadow(true);
+            SlotComp->SetVisibility(true, false);
+        }
+    };
+
+    AttachSkeletalGarment(
+        MetaHumanClothTop,
+        TEXT("MetaHumanOutfitTop"),
+        TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Tops/Hoodie/Meshes/m_med_nrw_top_hoodie_nrm_High.m_med_nrw_top_hoodie_nrm_High"),
+        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Torso_Simplified.MI_Fabric_Torso_Simplified"),
+        TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Tops/Hoodie/Meshes/m_med_nrw_top_hoodie_Skeleton_AnimBP.m_med_nrw_top_hoodie_Skeleton_AnimBP_C"),
+        false);
+    AttachSkeletalGarment(
+        MetaHumanClothBottom,
+        TEXT("MetaHumanOutfitBottom"),
+        TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Bottoms/Cargopants/m_med_nrw_btm_cargopants_High.m_med_nrw_btm_cargopants_High"),
+        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Legs_Simplified.MI_Fabric_Legs_Simplified"),
+        nullptr,
+        true);
+    AttachSkeletalGarment(
+        MetaHumanShoes,
+        TEXT("MetaHumanShoes"),
+        TEXT("/Game/MetaHumans/Common/Male/Medium/NormalWeight/Shoes/RunningShoes/m_med_nrw_shs_runningshoes_High.m_med_nrw_shs_runningshoes_High"),
+        TEXT("/Game/MetaHumans/Kellan/Shared/Materials/MI_Fabric_Feet_Simplified.MI_Fabric_Feet_Simplified"),
+        TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Shoes/CasualSneakers/mh_casualsneakers_Skeleton_ABP.mh_casualsneakers_Skeleton_ABP_C"),
+        false);
+
+    if (UStaticMesh* WatchMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sabarmati/Riverfront/People/Wardrobe/SM_RiverWristwatch/StaticMeshes/SM_RiverWristwatch.SM_RiverWristwatch")))
+    {
+        Wristwatch->SetStaticMesh(WatchMesh);
+    }
+
+    UpdateMetaHumanWardrobeMaterials();
+    AttachWristwatchToActiveBody();
+}
+
+void ARiverfrontCharacter::UpdateMetaHumanWardrobeMaterials()
+{
+    if (!bMetaHumanActive)
+    {
+        return;
+    }
+
+    const bool bBaseLayer = WardrobeOutfit == TEXT("fitting-base");
+    if (MetaHumanClothTop)
+    {
+        MetaHumanClothTop->SetVisibility(!bBaseLayer, false);
+    }
+    if (MetaHumanShoes)
+    {
+        const bool bBarefoot = WardrobeShoes.IsNone() || WardrobeShoes == TEXT("barefoot");
+        MetaHumanShoes->SetVisibility(!bBarefoot, false);
+    }
+}
+
+void ARiverfrontCharacter::AttachWristwatchToActiveBody()
+{
+    if (!Wristwatch)
+    {
+        return;
+    }
+    if (bMetaHumanActive && MetaHumanBody)
+    {
+        const bool bHasWatch = !WardrobeAccessory.IsNone() && WardrobeAccessory != TEXT("none");
+        Wristwatch->AttachToComponent(MetaHumanBody, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_l"));
+        Wristwatch->SetRelativeLocation(FVector(-3.5f, 0.f, 0.f));
+        Wristwatch->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+        Wristwatch->SetVisibility(bHasWatch, true);
+        return;
+    }
+    UpdateWatchAttachment();
 }

@@ -1,5 +1,6 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
 #include "RiverfrontPartner.h"
@@ -13,7 +14,9 @@ bool ARiverfrontPlayerController::CanAssistPartner(bool bFittingRoom) const
     const auto* Person = Partner.Get();
     const auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
     if (!Person || !Walker || bCitySites || !bLifeActive) return false;
-    const FVector Point = bFittingRoom ? FRiverfrontFirstMorningWorld::FittingRoomPoint() : FRiverfrontFirstMorningWorld::WardrobePoint();
+    const FVector Point = bFittingRoom ? FRiverfrontFirstMorningWorld::FittingRoomPoint()
+        : FRiverfrontBungalowWorld::Contains(Walker->GetActorLocation()) ? FRiverfrontBungalowWorld::WardrobePoint()
+        : FRiverfrontFirstMorningWorld::WardrobePoint();
     const double Reach = bFittingRoom ? 126. : 286.;
     if (FVector::DistSquared(Walker->GetActorLocation(), Point) > FMath::Square(Reach)
         || FVector::DistSquared(Walker->GetActorLocation(), Person->GetActorLocation()) > FMath::Square(195.)) return false;

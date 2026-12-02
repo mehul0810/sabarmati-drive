@@ -1,6 +1,7 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontGameMode.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
@@ -24,14 +25,18 @@ void ARiverfrontPlayerController::StartShower()
     auto* Walker = Cast<ARiverfrontCharacter>(GetPawn());
     auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     auto* World = Mode ? Mode->GetDistrict() : nullptr;
-    if (!Walker || !World || bShowering || bWaking || IsShowingMenu() || !World->SetShowerRunning(true)) return;
+    const bool bInBungalow = Walker && FRiverfrontBungalowWorld::Contains(Walker->GetActorLocation());
+    if (!Walker || !World || bShowering || bWaking || IsShowingMenu() || !World->SetShowerRunning(true, bInBungalow)) return;
 
     bShowering = true;
+    bBungalowShower = bInBungalow;
     Walker->GetCharacterMovement()->StopMovementImmediately();
     SetIgnoreMoveInput(true);
     SetIgnoreLookInput(true);
-    const FVector Eye = FRiverfrontFirstMorningWorld::HomePoint(241., 214., 154.);
-    const FVector Spray = FRiverfrontFirstMorningWorld::HomePoint(260., 76., 125.);
+    const FVector Eye = bInBungalow ? FRiverfrontBungalowWorld::Point(475., 1220., 154.)
+        : FRiverfrontFirstMorningWorld::HomePoint(241., 214., 154.);
+    const FVector Spray = bInBungalow ? (FRiverfrontBungalowWorld::ShowerSprayOrigin() - FVector(0., 0., 80.))
+        : FRiverfrontFirstMorningWorld::HomePoint(260., 76., 125.);
     if (auto* Camera = GetWorld()->SpawnActor<ACameraActor>(Eye, (Spray - Eye).Rotation()))
     {
         Camera->GetCameraComponent()->SetFieldOfView(72.f);
@@ -47,6 +52,8 @@ void ARiverfrontPlayerController::FinishShower()
 {
     if (!bShowering) return;
     bShowering = false;
+    const bool bWasBungalow = bBungalowShower;
+    bBungalowShower = false;
     SetIgnoreMoveInput(false);
     SetIgnoreLookInput(false);
     if (auto* Camera = ShowerCamera.Get())
@@ -62,7 +69,7 @@ void ARiverfrontPlayerController::FinishShower()
     auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     if (auto* World = Mode ? Mode->GetDistrict() : nullptr)
     {
-        World->SetShowerRunning(false);
+        World->SetShowerRunning(false, bWasBungalow);
         if (CommitLifeClock(World->GetClock(), true))
         {
             SaveLifeCheckpoint();
@@ -88,23 +95,47 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         Notice(TEXT("Ask your partner to walk with you, then come back together."));
         return false;
     }
+    const bool bInBungalow = FRiverfrontBungalowWorld::Contains(Walker->GetActorLocation());
     const auto At = FRiverfrontFirstMorningWorld::HomePoint;
+    const auto Bat = FRiverfrontBungalowWorld::Point;
     FVector First, Second, Eye, Focus;
     double FirstYaw = 0., SecondYaw = 0.;
     switch (Scene)
     {
     case EHomeScene::Meal:
-        First = At(-16,191,47.5);
-        Second = At(162,191,47.5);
-        SecondYaw = 180.;
-        Eye = At(91,416,150);
-        Focus = At(73,191,93);
+        if (bInBungalow)
+        {
+            First = FRiverfrontBungalowWorld::DiningSeat(0);
+            Second = FRiverfrontBungalowWorld::DiningSeat(1);
+            FirstYaw = 0.; SecondYaw = 180.;
+            Eye = Bat(260., 985., 155.);
+            Focus = Bat(260., 770., 95.);
+        }
+        else
+        {
+            First = At(-16,191,47.5);
+            Second = At(162,191,47.5);
+            SecondYaw = 180.;
+            Eye = At(91,416,150);
+            Focus = At(73,191,93);
+        }
         break;
     case EHomeScene::Film:
-        First = At(118,325,49.5);
-        Second = At(118,409,49.5);
-        Eye = At(152,511,159);
-        Focus = At(217,348,97);
+        if (bInBungalow)
+        {
+            First = FRiverfrontBungalowWorld::LivingSofaSeat(0);
+            Second = FRiverfrontBungalowWorld::LivingSofaSeat(1);
+            FirstYaw = SecondYaw = 0.;
+            Eye = Bat(-450., 985., 162.);
+            Focus = Bat(-180., 800., 102.);
+        }
+        else
+        {
+            First = At(118,325,49.5);
+            Second = At(118,409,49.5);
+            Eye = At(152,511,159);
+            Focus = At(217,348,97);
+        }
         break;
     case EHomeScene::Balcony:
         First = At(-163,-54,47.);
@@ -113,19 +144,59 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         Eye = At(-52,-93,162);
         Focus = At(-202,-63,97);
         break;
+    case EHomeScene::VerandaSwing:
+        First = FRiverfrontBungalowWorld::VerandaSwingSeat(0);
+        Second = FRiverfrontBungalowWorld::VerandaSwingSeat(1);
+        FirstYaw = SecondYaw = -90.;
+        Eye = Bat(-345., 250., 145.);
+        Focus = Bat(-460., 455., 92.);
+        break;
+    case EHomeScene::BackyardBench:
+        First = FRiverfrontBungalowWorld::PergolaBenchSeat(0);
+        Second = FRiverfrontBungalowWorld::PergolaBenchSeat(1);
+        FirstYaw = SecondYaw = -90.;
+        Eye = Bat(95., 1465., 148.);
+        Focus = Bat(240., 1675., 76.);
+        break;
+    case EHomeScene::BackyardFirepit:
+        First = FRiverfrontBungalowWorld::FirepitSeat(0);
+        Second = FRiverfrontBungalowWorld::FirepitSeat(1);
+        FirstYaw = SecondYaw = 90.;
+        Eye = Bat(-415., 1980., 148.);
+        Focus = Bat(-560., 1805., 68.);
+        break;
     case EHomeScene::PillowFight:
-        First = At(-256,490,58); Second = At(-178,490,58);
-        FirstYaw = -21.; SecondYaw = -159.;
-        Eye = At(-217,298,151); Focus = At(-217,495,111);
+        if (bInBungalow)
+        {
+            First = Bat(-450., 1185., 58.); Second = Bat(-450., 1335., 58.);
+            FirstYaw = 69.; SecondYaw = -69.;
+            Eye = Bat(-265., 1260., 151.); Focus = Bat(-450., 1260., 111.);
+        }
+        else
+        {
+            First = At(-256,490,58); Second = At(-178,490,58);
+            FirstYaw = -21.; SecondYaw = -159.;
+            Eye = At(-217,298,151); Focus = At(-217,495,111);
+        }
         break;
     case EHomeScene::CouplePhoto:
-        First = At(-247,485,58); Second = At(-190,485,58);
-        FirstYaw = -79.; SecondYaw = -101.;
-        Eye = At(-216,365,143); Focus = At(-219,486,117);
+        if (bInBungalow)
+        {
+            First = Bat(-490., 1225., 58.); Second = Bat(-490., 1305., 58.);
+            FirstYaw = 11.; SecondYaw = -11.;
+            Eye = Bat(-355., 1135., 145.); Focus = Bat(-490., 1265., 117.);
+        }
+        else
+        {
+            First = At(-247,485,58); Second = At(-190,485,58);
+            FirstYaw = -79.; SecondYaw = -101.;
+            Eye = At(-216,365,143); Focus = At(-219,486,117);
+        }
         break;
     default:
         return false;
     }
+    bBungalowScene = bInBungalow;
     Person->StopWalk();
     bPartnerFollowing = false;
     bPartnerTeaPlanned = false;
@@ -145,6 +216,14 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         for (int32 I=0; I<2; ++I)
         {
             auto& Route=FurnitureApproach[I]; Route.Reset(); FurnitureLeg[I]=0;
+            if (bInBungalow)
+            {
+                if (Scene == EHomeScene::Meal)
+                    Route.Add(Bat(I ? 385. : 135., 770., 95.));
+                else
+                    Route.Add(Bat(-565., FurnitureSeat[I].Y - 5450., 95.));
+                continue;
+            }
             const FVector Local=(I ? Person->GetActorLocation() : Walker->GetActorLocation())-At(0,0,95);
             if (Scene==EHomeScene::Meal)
             {
@@ -193,11 +272,17 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
         Camera->GetCameraComponent()->SetFieldOfView(Scene == EHomeScene::Film ? 74.f : 62.f);
         SetViewTargetWithBlend(Camera,.35f);
     }
-    if (Scene == EHomeScene::Meal || Scene == EHomeScene::Balcony)
+    if (Scene == EHomeScene::Meal || Scene == EHomeScene::Balcony
+        || Scene == EHomeScene::VerandaSwing || Scene == EHomeScene::BackyardBench || Scene == EHomeScene::BackyardFirepit)
     {
         const FString Name(Person->PartnerName());
-        Notice(Name + (Scene==EHomeScene::Meal ? TEXT(" · Let’s eat while it’s warm.") : TEXT(" · Let’s stay out here for a while.")));
-        GetWorldTimerManager().SetTimer(HomeSceneTimer, this, &ARiverfrontPlayerController::FinishHomeVisit, 7.f, false);
+        const TCHAR* Line = Scene == EHomeScene::Meal ? TEXT(" · Let’s eat while it’s warm.")
+            : Scene == EHomeScene::VerandaSwing ? TEXT(" · The breeze on the veranda feels lovely.")
+            : Scene == EHomeScene::BackyardBench ? TEXT(" · I love having our own quiet garden.")
+            : Scene == EHomeScene::BackyardFirepit ? TEXT(" · Stay close by the fire for a little while.")
+            : TEXT(" · Let’s stay out here for a while.");
+        Notice(Name + Line);
+        GetWorldTimerManager().SetTimer(HomeSceneTimer, this, &ARiverfrontPlayerController::FinishHomeVisit, 8.f, false);
     }
     return true;
 }
@@ -205,6 +290,35 @@ bool ARiverfrontPlayerController::StartHomeScene(EHomeScene Scene)
 bool ARiverfrontPlayerController::UsingFurniture() const
 {
     return HomeScene==EHomeScene::Meal || HomeScene==EHomeScene::Film;
+}
+
+void ARiverfrontPlayerController::UpdateCozySit(float Dt)
+{
+    auto* Walker = SceneWalker.Get();
+    auto* Person = ScenePartner.Get();
+    if (!Walker || !Person || GetPawn() != Walker) { EndHomeScene(); return; }
+    const double Time = GetWorld()->GetTimeSeconds();
+    const float Sway = HomeScene == EHomeScene::VerandaSwing ? float(FMath::Sin(Time * 1.45) * 3.5) : 0.f;
+    const bool bWalkerRightSide = FVector::DotProduct(
+        Person->GetActorLocation() - Walker->GetActorLocation(), Walker->GetActorRightVector()) > 0.;
+    const FName SleeveUpper = bWalkerRightSide ? TEXT("Shoulderl") : TEXT("Shoulderr");
+    const FName SleeveElbow = bWalkerRightSide ? TEXT("Elbowl") : TEXT("Elbowr");
+    const FVector Sleeve = (Walker->BedBone(SleeveElbow) - Walker->BedBone(SleeveUpper)).GetSafeNormal();
+    for (int32 I = 0; I < 2; ++I)
+    {
+        auto* Resident = I ? static_cast<ARiverfrontCharacter*>(Person) : Walker;
+        const bool bRightTouch = I == 0 ? bWalkerRightSide : !bWalkerRightSide;
+        const double Toward = bRightTouch ? 1. : -1.;
+        const double Breath = 0.7 * FMath::Sin(Time * 1.5 + I * 0.7);
+        const FVector Left(23., -14., 18.);
+        const FVector Right(23., 14., 18.);
+        Resident->PoseBedActivity(Left, Right, FRotator(Breath + Sway, Toward * 12., Toward * 14.), Toward * 22.);
+        const double BlinkPhase = FMath::Fmod(Time + (I ? 1.3 : 0.), I ? 4.4 : 3.9);
+        const float Blink = FMath::SmoothStep(0., .085, BlinkPhase) * (1. - FMath::SmoothStep(.11, .245, BlinkPhase));
+        Resident->PoseEveningDetails(bRightTouch, 1.f, 0.75f, Blink, 0.52f, Sleeve);
+    }
+    Walker->ReachForEmbrace(bWalkerRightSide, *Person, 0.75f);
+    Person->ReachForEmbrace(!bWalkerRightSide, *Walker, 0.75f);
 }
 
 void ARiverfrontPlayerController::RiseFromFurniture()
@@ -295,8 +409,9 @@ void ARiverfrontPlayerController::UpdateFurniture(float Dt)
         if (HomeScene==EHomeScene::Film)
         {
             const auto At=FRiverfrontFirstMorningWorld::HomePoint;
-            const FVector Eye=At(152,511,159);
-            if (auto* Camera=GetWorld()->SpawnActor<ACameraActor>(Eye,(At(217,348,97)-Eye).Rotation()))
+            const FVector Eye = bBungalowScene ? FRiverfrontBungalowWorld::Point(-450., 985., 162.) : At(152,511,159);
+            const FVector Look = bBungalowScene ? FRiverfrontBungalowWorld::Point(-180., 800., 102.) : At(217,348,97);
+            if (auto* Camera=GetWorld()->SpawnActor<ACameraActor>(Eye,(Look-Eye).Rotation()))
             {
                 HomeSceneCamera=Camera; Camera->GetCameraComponent()->SetFieldOfView(74.f);
                 SetViewTargetWithBlend(Camera,.5f);
@@ -351,8 +466,12 @@ void ARiverfrontPlayerController::EndHomeScene()
 void ARiverfrontPlayerController::FinishHomeVisit()
 {
     const auto Scene = HomeScene;
+    const bool bWasBungalow = bBungalowScene;
     if (UsingFurniture()) RiseFromFurniture();
     else EndHomeScene();
-    if (Scene == EHomeScene::Meal) RecordPartnerActivity(TEXT("Shared a meal at Flat 2B"));
+    if (Scene == EHomeScene::Meal) RecordPartnerActivity(bWasBungalow ? TEXT("Shared a meal at Aangan Bungalow") : TEXT("Shared a meal at Flat 2B"));
     if (Scene == EHomeScene::Balcony) RecordPartnerActivity(TEXT("Spent time together on the balcony"));
+    if (Scene == EHomeScene::VerandaSwing) RecordPartnerActivity(TEXT("Relaxed on the veranda swing at Aangan Bungalow"));
+    if (Scene == EHomeScene::BackyardBench) RecordPartnerActivity(TEXT("Spent time under the backyard pergola"));
+    if (Scene == EHomeScene::BackyardFirepit) RecordPartnerActivity(TEXT("Shared a warm evening by the backyard firepit"));
 }

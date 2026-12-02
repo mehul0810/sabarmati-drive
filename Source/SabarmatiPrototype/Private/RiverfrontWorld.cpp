@@ -2,6 +2,7 @@
 #include "SabarmatiDistrict.h"
 #include "RiverfrontCrossings.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "DistrictLoadProgress.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -580,8 +581,9 @@ void ARiverfrontWorld::BuildFrontage()
             if (Bank > 0 && Index == 5)
             {
                 FRiverfrontFirstMorningWorld::Build(*this);
+                FRiverfrontBungalowWorld::Build(*this);
             }
-            else if (Bank < 0 || Index < 2 || Index > 4)
+            else if (Bank < 0 || Index < 2 || (Index > 4 && Index != 6 && Index != 7 && Index != 8))
             {
                 DetailFrontage(X, FrontY, Bank, Width, Depth, Floors, Wall, Style);
             }

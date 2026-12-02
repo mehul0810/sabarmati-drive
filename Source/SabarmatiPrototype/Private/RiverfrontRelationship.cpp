@@ -1,5 +1,6 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
 #include "RiverfrontPartner.h"
@@ -40,13 +41,28 @@ void ARiverfrontPlayerController::SetUpPartner(const URiverfrontLocalProfile& Pr
     if (!bLifeActive) return;
     if (!Partner.IsValid())
     {
-        FVector Home = FRiverfrontFirstMorningWorld::PartnerAtHome();
+        const bool bLegacyKesarQA = ProfileSlot.StartsWith(TEXT("SabarmatiQA-"));
+        FVector Home = bLegacyKesarQA ? FRiverfrontFirstMorningWorld::PartnerAtHome()
+            : FRiverfrontBungalowWorld::PartnerHomePoint();
+        const FVector AimTarget = bLegacyKesarQA ? FRiverfrontFirstMorningWorld::Bedside()
+            : FRiverfrontBungalowWorld::Bedside();
         if (const APawn* Player=GetPawn(); Player && FVector::DistSquared(Player->GetActorLocation(),Home)<FMath::Square(82.))
             Home += FVector(0, -102, 0);
-        const double Yaw = (FRiverfrontFirstMorningWorld::Bedside() - Home).Rotation().Yaw;
+        const double Yaw = (AimTarget - Home).Rotation().Yaw;
         FActorSpawnParameters Spawn;
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-        Partner = GetWorld()->SpawnActor<ARiverfrontPartner>(Home, FRotator(0, Yaw, 0), Spawn);
+        UClass* PartnerClass = ARiverfrontPartner::StaticClass();
+        if (!FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPublicAvatar")) &&
+            FPackageName::DoesPackageExist(TEXT("/Game/Sabarmati/MetaHumans/BP_SabarmatiPartner")))
+        {
+            if (UClass* Loaded = LoadClass<ARiverfrontPartner>(nullptr, TEXT("/Game/Sabarmati/MetaHumans/BP_SabarmatiPartner.BP_SabarmatiPartner_C")))
+            {
+                PartnerClass = Loaded;
+            }
+        }
+        Partner = GetWorld()->SpawnActor<ARiverfrontPartner>(PartnerClass, Home, FRotator(0, Yaw, 0), Spawn);
+        if (auto* Spawned = Partner.Get(); Spawned && !bLegacyKesarQA)
+            Spawned->SetBungalowHomeMode(true);
     }
     if (auto* Person=Partner.Get()) Person->ApplyProfileAppearance(*RiverfrontLife::PartnerAppearance(Profile));
 }
@@ -127,10 +143,11 @@ void ARiverfrontPlayerController::OpenPartnerMenu()
         }
     }
     const bool bHasChai = Sites.ContainsByPredicate([](const FRiverSite& Site) { return Site.Kind==ERiverSiteKind::Tea; });
+    const bool bAtBungalow = FRiverfrontBungalowWorld::Contains(Player->GetActorLocation());
     const FString ReadyLabel = CanAssistPartner(false)
         ? Profile->bPartnerSleepwear ? TEXT("Change into the day outfit") : TEXT("Change into the sleep outfit") : TEXT("");
     ShowLifeOverlay(MakeRiverfrontPartnerMenu(Person->PartnerName(), Profile->PartnerConnection,
-        Profile->SharedPartnerActivities, Person->IsFollowing(), bHasChai, ReadyLabel, CanAssistPartner(false) || CanAssistPartner(true),
+        Profile->SharedPartnerActivities, Person->IsFollowing(), Person->IsHoldingHands(), bAtBungalow, bHasChai, ReadyLabel, CanAssistPartner(false) || CanAssistPartner(true),
         FRiverfrontPartnerChoice::CreateUObject(this, &ARiverfrontPlayerController::ChoosePartnerAction),
         FSimpleDelegate::CreateUObject(this, &ARiverfrontPlayerController::ClosePartnerMenu)));
 }
@@ -163,17 +180,43 @@ void ARiverfrontPlayerController::ChoosePartnerAction(ERiverfrontPartnerAction A
         static const TCHAR* Lines[] = {
             TEXT("I’m glad you’re here. What should we do today?"),
             TEXT("I like it when we make a little time for each other."),
-            TEXT("We could take the long way by the river today.")
+            TEXT("We could relax in the bungalow backyard by the firepit later.")
         };
         const auto* Profile = RiverfrontLife::Load(ProfileSlot);
         const int32 Line = Profile ? FMath::Max(0, Profile->SharedPartnerActivities) % UE_ARRAY_COUNT(Lines) : 0;
+        Person->StartBodyGesture(*Player, EPartnerBodyGesture::WarmTalk);
         RecordPartnerActivity(Name + TEXT(" · ") + Lines[Line]);
         break;
     }
     case ERiverfrontPartnerAction::Walk:
-        Person->StartWalk(*Player);
+        Person->StartWalk(*Player, false);
         bPartnerFollowing = true;
-        Notice(Name + TEXT(" · Lead the way. I’ll walk with you."));
+        Notice(Name + TEXT(" · Lead the way. I’ll walk beside you."));
+        break;
+    case ERiverfrontPartnerAction::HoldHands:
+        if (Person->IsHoldingHands())
+        {
+            Person->SetHoldingHands(false);
+            Notice(Name + TEXT(" · Walking right beside you."));
+        }
+        else
+        {
+            Person->StartWalk(*Player, true);
+            bPartnerFollowing = true;
+            RecordPartnerActivity(Name + TEXT(" · Walking hand in hand"));
+        }
+        break;
+    case ERiverfrontPartnerAction::Hug:
+        bPartnerFollowing = false;
+        bPartnerTeaPlanned = false;
+        Person->StartBodyGesture(*Player, EPartnerBodyGesture::Hug);
+        RecordPartnerActivity(Name + TEXT(" · Shared a warm hug"));
+        break;
+    case ERiverfrontPartnerAction::Kiss:
+        bPartnerFollowing = false;
+        bPartnerTeaPlanned = false;
+        Person->StartBodyGesture(*Player, EPartnerBodyGesture::CheekKiss);
+        RecordPartnerActivity(Name + TEXT(" · Shared a warm kiss"));
         break;
     case ERiverfrontPartnerAction::Wait:
         Person->StopWalk();
@@ -181,6 +224,16 @@ void ARiverfrontPlayerController::ChoosePartnerAction(ERiverfrontPartnerAction A
         bPartnerTeaPlanned = false;
         Notice(Name + TEXT(" · I’ll wait here."));
         break;
+    case ERiverfrontPartnerAction::VisitBungalow:
+    {
+        const int32 BungalowSite = Sites.IndexOfByPredicate([](const FRiverSite& Site) { return Site.Id == TEXT("bungalow"); });
+        if (Sites.IsValidIndex(BungalowSite)) SelectedSite = BungalowSite;
+        Person->SetBungalowHomeMode(true);
+        Person->StartWalk(*Player, true);
+        bPartnerFollowing = true;
+        Notice(Name + TEXT(" · Let’s head over to Aangan Bungalow together."));
+        break;
+    }
     case ERiverfrontPartnerAction::Chai:
     {
         const int32 Tea = Sites.IndexOfByPredicate([](const FRiverSite& Site) { return Site.Kind==ERiverSiteKind::Tea; });
@@ -212,6 +265,8 @@ void ARiverfrontPlayerController::UpdatePartnerActivity()
 {
     auto* Person = Partner.Get();
     if (!Person) return;
+    if (FRiverfrontBungalowWorld::Contains(Person->GetActorLocation()) && !Person->IsInBungalowMode())
+        Person->SetBungalowHomeMode(true);
     if (Person->TakeCompletedWalk())
         RecordPartnerActivity(FString(Person->PartnerName()) + TEXT(" · I’m enjoying this walk with you."));
     if (bPartnerFollowing && !Person->IsFollowing())

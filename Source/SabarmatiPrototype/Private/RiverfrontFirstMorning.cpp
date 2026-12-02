@@ -5,6 +5,7 @@
 #include "RiverfrontPedestrian.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontGameMode.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
@@ -84,8 +85,12 @@ void ARiverfrontPlayerController::BeginLifeSession()
     bParcelInHand = Profile->bPrintDeliveryActive;
     bParcelDelivered = Profile->CompletedPrintDeliveries > 0;
     Walker->ApplyProfileAppearance(*Profile);
+    const bool bLegacyKesarQA = ProfileSlot.StartsWith(TEXT("SabarmatiQA-"));
     const bool bShuttle = GetWorld()->URL.HasOption(TEXT("CityShuttle"));
-    const bool bReturning = !bShuttle && !bReturnHome && Profile->bHasLifeCheckpoint && Profile->CheckpointDistrict == District;
+    const bool bLegacyFlat2B = !bLegacyKesarQA && !bCity
+        && Profile->CheckpointLocation.X > -2950. && Profile->CheckpointLocation.X < -1950.
+        && Profile->CheckpointLocation.Y > 5550. && Profile->CheckpointLocation.Y < 6500.;
+    const bool bReturning = !bShuttle && !bReturnHome && !bLegacyFlat2B && Profile->bHasLifeCheckpoint && Profile->CheckpointDistrict == District;
     bool bPlaced = false;
     if (bReturning)
     {
@@ -101,22 +106,32 @@ void ARiverfrontPlayerController::BeginLifeSession()
         Notice(bCity ? TEXT("Canal Market · Kesar shuttle") : TEXT("Kesar Apartments · Home"));
     }
     if (!bPlaced && !bCity)
-        bPlaced = Walker->TeleportTo(FRiverfrontFirstMorningWorld::HomeStart(), FRotator(0, FRiverfrontFirstMorningWorld::HomeYaw(), 0));
+    {
+        if (bLegacyKesarQA)
+            bPlaced = Walker->TeleportTo(FRiverfrontFirstMorningWorld::HomeStart(), FRotator(0, FRiverfrontFirstMorningWorld::HomeYaw(), 0));
+        else
+            bPlaced = Walker->TeleportTo(FRiverfrontBungalowWorld::Bedside(), FRotator(0., -15., 0.));
+    }
     if (bReturnHome && (!bPlaced || bCity))
     {
         bLifeActive = false;
-        Notice(TEXT("Could not return to Flat 2B."));
+        Notice(TEXT("Could not return home."));
         return;
     }
     Walker->GetCharacterMovement()->StopMovementImmediately();
     SetControlRotation(FRotator(-9, Walker->GetActorRotation().Yaw, 0));
     if (!bCity) SetUpPartner(*Profile);
     if (bParcelInHand) PointToChai();
-    if (bReturnHome)
-        Notice(TEXT("Flat 2B  ·  Kesar Apartments"));
-    if (!bCity && !Profile->bFirstMorningSeen && bPlaced)
-        PlayWakeup();
+    if (!bCity && !bLegacyKesarQA && !bReturning && !bShuttle)
+    {
+        bHasExperiencedWake = true;
+        Notice(TEXT("Aangan Bungalow  ·  Partner Home"));
+    }
     else if (bReturnHome)
+        Notice(TEXT("Aangan Bungalow  ·  Partner Home"));
+    if (bLegacyKesarQA && !bCity && !Profile->bFirstMorningSeen && bPlaced)
+        PlayWakeup();
+    else if (bReturnHome || bLegacyFlat2B)
         CommitLifeCheckpoint(Walker->GetActorLocation(), Walker->GetActorRotation().Yaw);
     else
         SaveLifeCheckpoint();

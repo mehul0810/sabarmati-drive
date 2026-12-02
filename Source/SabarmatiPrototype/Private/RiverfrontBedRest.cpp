@@ -1,6 +1,7 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontGameMode.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
@@ -31,11 +32,13 @@ void ARiverfrontPlayerController::StartBedRest(bool Left, bool Sleep)
     bBedInvitation=false;
     bLeftBed=Left;
     bSleepAfterRest=Sleep;
+    bBungalowBed = FRiverfrontBungalowWorld::Contains(Walker->GetActorLocation());
+    bBungalowScene = bBungalowBed;
     RestPhase=ERestPhase::Approach;
     RestProgress=RestApproachTime=0.f;
     const auto* FarResident=Left ? Walker : Person;
-    bReachedFarAisle=FarResident && FVector::DistSquared2D(FarResident->GetActorLocation(),
-        FRiverfrontFirstMorningWorld::HomePoint(-257,432,95))<FMath::Square(20.);
+    bReachedFarAisle=bBungalowBed || (FarResident && FVector::DistSquared2D(FarResident->GetActorLocation(),
+        FRiverfrontFirstMorningWorld::HomePoint(-257,432,95))<FMath::Square(20.));
     SceneWalker=Walker;
     HomeScene=EHomeScene::BedRest;
     SetIgnoreMoveInput(true);
@@ -58,6 +61,24 @@ void ARiverfrontPlayerController::UpdateBedRest(float Dt)
         {
             auto* Resident=People[I];
             const FVector Here=Resident->GetActorLocation();
+            if (bBungalowBed)
+            {
+                const bool bSide = (bLeftBed != (I != 0));
+                const FVector Mark = FRiverfrontBungalowWorld::Point(-445., bSide ? 1230. : 1310., 95.);
+                const FVector Gap = Mark - Here;
+                if (Gap.SizeSquared2D() > FMath::Square(4.))
+                {
+                    Ready = false;
+                    Resident->AddMovementInput(Gap.GetSafeNormal2D(),
+                        FMath::Clamp(float(Gap.Size2D() / 62.), .13f, .76f), true);
+                    continue;
+                }
+                Resident->GetCharacterMovement()->StopMovementImmediately();
+                const FRotator Facing(0., 0., 0.);
+                Resident->SetActorRotation(FMath::RInterpConstantTo(Resident->GetActorRotation(), Facing, Dt, 230.f));
+                if (!Resident->GetActorRotation().Equals(Facing, 2.f)) Ready = false;
+                continue;
+            }
             const double X=(bLeftBed!=(I!=0)) ? -257. : -179.;
             const bool Far=X < -218.;
             const FVector Mark=At(X,432,95);
@@ -99,9 +120,19 @@ void ARiverfrontPlayerController::UpdateBedRest(float Dt)
         }
         for (int32 I=0; I<Count; ++I)
         {
-            const double X=(bLeftBed!=(I!=0)) ? -257. : -179.;
-            const double SeatX=bBedInvitation ? X+(I ? -9. : 9.) : X;
-            if (!People[I]->BeginBedRest(At(SeatX,487,58.5))) { EndHomeScene(); return; }
+            if (bBungalowBed)
+            {
+                const bool bSide = (bLeftBed != (I != 0));
+                const double YOffset = bBedInvitation ? (I ? -9. : 9.) : 0.;
+                const FVector Seat = FRiverfrontBungalowWorld::BedFootSeat(bSide) + FVector(0., YOffset, 0.);
+                if (!People[I]->BeginBedRest(Seat, 0.)) { EndHomeScene(); return; }
+            }
+            else
+            {
+                const double X=(bLeftBed!=(I!=0)) ? -257. : -179.;
+                const double SeatX=bBedInvitation ? X+(I ? -9. : 9.) : X;
+                if (!People[I]->BeginBedRest(At(SeatX,487,58.5))) { EndHomeScene(); return; }
+            }
         }
         RestPhase=ERestPhase::Sit;
     }
@@ -196,5 +227,5 @@ void ARiverfrontPlayerController::OpenRestChoices()
         Choices.Add({TEXT("RestRecline"), TEXT("Lie down"), FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRest,true,false)});
     Choices.Add({TEXT("RestSleep"), TEXT("Sleep until morning"), FSimpleDelegate::CreateUObject(this,&ThisClass::ChooseRest,true,true)});
     Choices.Add({TEXT("RestLeave"), TEXT("Get up"), FSimpleDelegate::CreateUObject(this,&ThisClass::RiseFromBed)});
-    ShowLifeOverlay(MakeRiverfrontChoiceMenu(TEXT("Flat 2B"),TEXT("Bedside"),Choices,FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive)));
+    ShowLifeOverlay(MakeRiverfrontChoiceMenu(bBungalowBed ? TEXT("Aangan Bungalow") : TEXT("Flat 2B"),TEXT("Bedside"),Choices,FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive)));
 }

@@ -194,6 +194,14 @@ int32 ClearFamilyCamera(UWorld& World, const FVector& Centre, const TArray<FVect
 // can otherwise leave the previous mesh visible while the profile still reads correctly.
 bool WearingResidentBody(ARiverfrontCharacter& Walker, ERiverfrontGender Gender, bool bKurta = false)
 {
+    if (Walker.IsMetaHumanActive())
+    {
+        const USkeletalMeshComponent* Avatar = Walker.GetAvatarMesh();
+        const USkeletalMesh* Body = Avatar ? Avatar->GetSkeletalMeshAsset() : nullptr;
+        const FName ExpectedMetaHuman = Gender == ERiverfrontGender::Female
+            ? FName(TEXT("SKM_Mira_Body")) : FName(TEXT("SKM_Arjun_Body"));
+        return Walker.GetAvatarGender() == Gender && Body && Body->GetFName() == ExpectedMetaHuman;
+    }
     const USkeletalMesh* Model = Walker.GetMesh()->GetSkeletalMeshAsset();
     const bool bFemale = Gender == ERiverfrontGender::Female;
     const FName Expected = bFemale

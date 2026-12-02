@@ -112,7 +112,7 @@ USkeletalMesh* ARiverfrontCharacter::LoadLowerBodyMesh() const
 void ARiverfrontCharacter::SetLowerBodyVisible(bool bVisible,bool bMovingBriefs,int32 ShoeMask,int32 SockMask)
 {
     auto* Body=GetMesh();
-    if (!SupportsClothingChange())
+    if (bMetaHumanActive || !SupportsClothingChange())
     {
         if (LowerBody) LowerBody->SetVisibility(false);
         return;
@@ -212,6 +212,7 @@ void ARiverfrontCharacter::SetLowerBodyVisible(bool bVisible,bool bMovingBriefs,
 
 UPoseableMeshComponent* ARiverfrontCharacter::CreateGarmentDisplay(FName Item,int32 Side)
 {
+    if (bMetaHumanActive) return nullptr;
     const auto* Entry=RiverfrontLife::FindItem(Item);
     if (!Entry) return nullptr;
     auto* Body=GetMesh();

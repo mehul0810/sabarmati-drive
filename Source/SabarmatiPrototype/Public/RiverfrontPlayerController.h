@@ -107,7 +107,7 @@ private:
     float BestTrial=0.f;
     double TrialStart=0., MessageUntil=0.;
     FString InteractionMessage;
-    enum class EInteraction : uint8 { None, Bed, Place, Shower, Dinner, Television, Balcony, PorchRadio, Partner, Pedestrian, ParkedCar, Traffic };
+    enum class EInteraction : uint8 { None, Bed, Wardrobe, Place, Shower, Dinner, Television, Balcony, PorchRadio, VerandaSwing, BackyardBench, BackyardFirepit, Partner, Pedestrian, ParkedCar, Traffic };
     struct FInteractionTarget
     {
         EInteraction Kind = EInteraction::None;
@@ -138,16 +138,19 @@ private:
     void StartShower();
     void FinishShower();
     bool bShowering = false;
+    bool bBungalowShower = false;
     FTimerHandle ShowerTimer;
     TWeakObjectPtr<ACameraActor> ShowerCamera;
-    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, PillowFight, CouplePhoto, Romance, BedRest, PorchDance };
+    enum class EHomeScene : uint8 { None, Meal, Film, Balcony, VerandaSwing, BackyardBench, BackyardFirepit, PillowFight, CouplePhoto, Romance, BedRest, PorchDance };
     EHomeScene HomeScene = EHomeScene::None;
+    bool bBungalowScene = false;
     class ARiverfrontCharacter* HomeWalker() const;
     bool StartHomeScene(EHomeScene Scene);
     void EndHomeScene();
     void FinishHomeVisit();
     bool UsingFurniture() const;
     void UpdateFurniture(float Seconds);
+    void UpdateCozySit(float Seconds);
     void RiseFromFurniture();
     void OpenHomeFilmSource(int32 Film);
     void CloseHomeFilmSource(bool KeepBookmark);
@@ -179,7 +182,7 @@ private:
     bool bBedInvitation = false;
     float EveningBlend = 0.f;
     double ReleaseGestureAge = 0.;
-    bool bLeftBed = false, bRestTogether = false, bSleepAfterRest = false;
+    bool bLeftBed = false, bRestTogether = false, bSleepAfterRest = false, bBungalowBed = false;
     void StartBedRest(bool Left, bool Sleep);
     void UpdateBedRest(float DeltaSeconds);
     void ChooseRest(bool LieDown, bool Sleep);

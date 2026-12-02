@@ -107,7 +107,7 @@ void ARiverfrontPlayerController::OpenHomeFilmSource(int32 Film)
 {
     auto* Mode = GetWorld()->GetAuthGameMode<ARiverfrontGameMode>();
     const auto* World = Mode ? Mode->GetDistrict() : nullptr;
-    auto* Television = World ? World->GetTelevision() : nullptr;
+    auto* Television = World ? World->GetTelevision(bBungalowScene) : nullptr;
     const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Movies") /
         (FString(HomeFilms[Film].Key) + TEXT(".mp4")));
     if (!Television || !FPaths::FileExists(File))
@@ -152,6 +152,15 @@ void ARiverfrontPlayerController::OpenHomeFilmSource(int32 Film)
         auto* DisplayMaterial = UMaterialInstanceDynamic::Create(Base, FilmSurface);
         DisplayMaterial->SetTextureParameterValue(TEXT("MediaTexture"), HomeFilmTexture);
         FilmSurface->SetMaterial(0,DisplayMaterial);
+    }
+    if (HomeFilmAudio && HomeFilmAudio->GetAttachParent() != Television)
+        HomeFilmAudio->AttachToComponent(Television, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+    if (FilmSurface)
+    {
+        if (FilmSurface->GetAttachParent() != Television)
+            FilmSurface->AttachToComponent(Television, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+        FilmSurface->SetWorldScale3D(FVector::OneVector);
+        FilmSurface->SetWorldLocation(Television->GetComponentLocation() - FVector(1., 0., 0.));
     }
     FilmSurface->SetVisibility(true);
     PlayingFilm = Film;

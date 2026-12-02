@@ -28,23 +28,32 @@ ARiverfrontGameMode::ARiverfrontGameMode()
 void ARiverfrontGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
     Super::InitGame(MapName, Options, ErrorMessage);
-    if (!PlayerAvatarClass.IsNull() && !FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPublicAvatar")))
+    if (!FParse::Param(FCommandLine::Get(), TEXT("SabarmatiPublicAvatar")))
     {
-        UClass* Avatar = PlayerAvatarClass.Get();
-        if (!Avatar && FPackageName::DoesPackageExist(PlayerAvatarClass.ToSoftObjectPath().GetLongPackageName()))
+        TSoftClassPtr<ARiverfrontCharacter> ChosenAvatar = PlayerAvatarClass;
+        if (ChosenAvatar.IsNull())
         {
-            Avatar = PlayerAvatarClass.LoadSynchronous();
+            ChosenAvatar = TSoftClassPtr<ARiverfrontCharacter>(
+                FSoftObjectPath(TEXT("/Game/Sabarmati/MetaHumans/BP_SabarmatiPlayer.BP_SabarmatiPlayer_C")));
         }
-        if (Avatar && Avatar->IsChildOf(ARiverfrontCharacter::StaticClass()) &&
-            !Avatar->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+        if (!ChosenAvatar.IsNull())
         {
-            DefaultPawnClass = Avatar;
-            UE_LOG(LogTemp, Display, TEXT("Sabarmati player class: %s"), *Avatar->GetPathName());
-        }
-        else
-        {
-            UE_LOG(LogTemp, Warning, TEXT("Sabarmati player class %s is unavailable or incompatible; using %s."),
-                *PlayerAvatarClass.ToString(), *GetNameSafe(DefaultPawnClass.Get()));
+            UClass* Avatar = ChosenAvatar.Get();
+            if (!Avatar && FPackageName::DoesPackageExist(ChosenAvatar.ToSoftObjectPath().GetLongPackageName()))
+            {
+                Avatar = ChosenAvatar.LoadSynchronous();
+            }
+            if (Avatar && Avatar->IsChildOf(ARiverfrontCharacter::StaticClass()) &&
+                !Avatar->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+            {
+                DefaultPawnClass = Avatar;
+                UE_LOG(LogTemp, Display, TEXT("Sabarmati player class: %s"), *Avatar->GetPathName());
+            }
+            else if (!PlayerAvatarClass.IsNull())
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Sabarmati player class %s is unavailable or incompatible; using %s."),
+                    *PlayerAvatarClass.ToString(), *GetNameSafe(DefaultPawnClass.Get()));
+            }
         }
     }
     bGrandCityRequested = UGameplayStatics::HasOption(Options,TEXT("GrandCity"));

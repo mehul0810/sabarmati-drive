@@ -1,6 +1,7 @@
 #include "RiverfrontPlayerController.h"
 #include "RiverfrontCharacter.h"
 #include "RiverfrontFirstMorningWorld.h"
+#include "RiverfrontBungalowWorld.h"
 #include "RiverfrontLifeMenu.h"
 #include "RiverfrontLifeProfile.h"
 #include "RiverfrontPartner.h"
@@ -36,7 +37,8 @@ void ARiverfrontPlayerController::OpenBedMenu()
         Wallpaper = AlbumDirectory() / FPaths::GetCleanFilename(Profile->PhoneWallpaper);
     Choices.Add({TEXT("BedAlbum"), TEXT("Bedside phone · Photo album"), FSimpleDelegate::CreateUObject(this,&ThisClass::OpenPhoneAlbum,0)});
     AlbumIndex = 0;
-    ShowLifeOverlay(MakeRiverfrontChoiceMenu(TEXT("Flat 2B"), bTogether ? FString(TEXT("Stay up with ")) + Person->PartnerName()
+    const bool bInBungalow = GetPawn() && FRiverfrontBungalowWorld::Contains(GetPawn()->GetActorLocation());
+    ShowLifeOverlay(MakeRiverfrontChoiceMenu(bInBungalow ? TEXT("Aangan Bungalow") : TEXT("Flat 2B"), bTogether ? FString(TEXT("Stay up with ")) + Person->PartnerName()
         : TEXT("Bring your partner to the bedroom for shared activities."), Choices,
         FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDrive), Wallpaper));
 }
@@ -160,7 +162,8 @@ void ARiverfrontPlayerController::UpdateRomance(double Age)
     const float Hold = bHolding ? FMath::SmoothStep(0.,2.2,Age)*(1.-FMath::SmoothStep(10.,12.2,Age))
         : bKiss ? EmbraceAtKissStart * (1.-FMath::SmoothStep(0.,1.35,Age)) : 0.;
 
-    const FVector Contact=(SceneWalker->RestingHeadPoint()+ScenePartner->RestingHeadPoint())*.5+FVector(0,-4.,-7.7);
+    const FVector Contact=(SceneWalker->RestingHeadPoint()+ScenePartner->RestingHeadPoint())*.5
+        +(bBungalowBed ? FVector(-4., 0., -7.7) : FVector(0,-4.,-7.7));
     for (int32 Index=0; Index<2; ++Index)
     {
         const bool bSecond = Index == 1;

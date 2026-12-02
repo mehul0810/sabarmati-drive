@@ -33,8 +33,8 @@ public:
     void ToggleClock();
     FRiverfrontClockState GetClock() const;
     void RestoreClock(FRiverfrontClockState Clock);
-    bool SetShowerRunning(bool bRunning);
-    class UStaticMeshComponent* GetTelevision() const { return Television; }
+    bool SetShowerRunning(bool bRunning, bool bBungalow = false);
+    class UStaticMeshComponent* GetTelevision(bool bBungalow = false) const { return bBungalow ? BungalowTelevision : Television; }
     float GetWetness() const { return SurfaceWetness; }
     const TCHAR* WeatherName() const;
     const TCHAR* TimeName() const;
@@ -68,6 +68,7 @@ public:
 
 private:
     friend struct FRiverfrontFirstMorningWorld;
+    friend struct FRiverfrontBungalowWorld;
     enum class EShape : uint8 { Box, Cylinder, Sphere, Plane, Count };
     enum class ETint : uint8
     {
@@ -160,7 +161,11 @@ private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ShowerSpray;
     UPROPERTY() TObjectPtr<UAudioComponent> ShowerWater;
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> Television;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BungalowShowerSpray;
+    UPROPERTY() TObjectPtr<UAudioComponent> BungalowShowerWater;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> BungalowTelevision;
     FTimerHandle ShowerSprayTimer;
+    FTimerHandle BungalowShowerSprayTimer;
     TArray<FVector> RainOffsets;
     float DrySunIntensity=0, DryFogDensity=0;
     ERiverfrontTime TimeOfDay = ERiverfrontTime::Golden;
